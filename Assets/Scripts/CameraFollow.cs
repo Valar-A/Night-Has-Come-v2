@@ -217,6 +217,13 @@ public class CameraFollow : MonoBehaviour
             || NetworkGameManager.IsFreeRoamPhase(gm.CurrentPhase);
         bool overUI = UnityEngine.EventSystems.EventSystem.current != null
             && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject();
+        if (TaskInteractionUI.IsPuzzleOpen)
+        {
+            ReleaseCursor();
+            _wasFirstPersonLook = false;
+            return;
+        }
+
         if (firstPerson)
         {
             bool selectionComplete = target.TryGetComponent(out PlayerState owner) && owner.HasSelectedCharacter;

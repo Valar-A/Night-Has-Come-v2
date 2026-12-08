@@ -106,6 +106,7 @@ public partial class TaskManager : NetworkBehaviour
     public event System.Action OnProgressChanged;
 
     private int _lastSeenCompleted = -1;
+    [Networked] private NetworkBool MatchTasksInitialized { get; set; }
 
     public override void Spawned()
     {
@@ -138,12 +139,16 @@ public partial class TaskManager : NetworkBehaviour
     {
         if (!Object.HasStateAuthority) return;
 
-        Assignments.Clear();
-        ResetCrafting();
-        TasksCompletedThisMatch = 0;
-        _lastSeenCompleted = -1;
+        if (!MatchTasksInitialized)
+        {
+            ResetCrafting();
+            TasksCompletedThisMatch = 0;
+            _lastSeenCompleted = -1;
+            AssignPersonalPuzzles();
+            MatchTasksInitialized = true;
+        }
 
-        TasksAssigned = false;
+        if (TasksAssigned) return;
         if (!TaskNodeRegistry.Resolve()) return; // GameplayScene loads after BeginMatch.
 
         // One common task for everyone, picked fresh each match.

@@ -104,9 +104,11 @@ public class PlayerState : NetworkBehaviour
     // _lastSeenPhase for detecting networked-value changes in Render().
     private bool _wasAlive = true;
     private bool _wasBodyVisible;
+    [SerializeField] private Renderer[] _characterTintRenderers;
     private Renderer[] _renderers;
     private SimpleKCC _kcc;
     private Animator _animator;
+
     private int _lastAppliedCharacterId = int.MinValue;
     private MaterialPropertyBlock _characterTintBlock;
 
@@ -266,7 +268,10 @@ public class PlayerState : NetworkBehaviour
         Color tint = CharacterSelectionCatalog.GetTint(characterId);
         if (_renderers == null) return;
 
-        foreach (Renderer renderer in _renderers)
+        var tintTargets = _characterTintRenderers != null && _characterTintRenderers.Length > 0
+            ? _characterTintRenderers
+            : _renderers;
+        foreach (Renderer renderer in tintTargets)
         {
             if (renderer == null) continue;
             renderer.GetPropertyBlock(_characterTintBlock);

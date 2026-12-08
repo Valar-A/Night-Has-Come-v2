@@ -1,0 +1,293 @@
+{
+  "model": "Melanie_Checked_Shirt_Unity.fbx",
+  "materials": [
+    {
+      "name": "Body",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.858578622341156,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/Body_BaseColor.png",
+      "normalMap": "",
+      "metallicSmoothnessMap": "Textures/Body_MetallicSmoothness.png",
+      "maskMap": "Textures/Body_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Brows",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.22585135698318481,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/Brows_BaseColor.png",
+      "normalMap": "",
+      "metallicSmoothnessMap": "Textures/Brows_MetallicSmoothness.png",
+      "maskMap": "Textures/Brows_HDRPMask.png",
+      "transparent": true,
+      "doubleSided": true
+    },
+    {
+      "name": "Current Hair GLB",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5409438610076904,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/Current_Hair_GLB_BaseColor.png",
+      "normalMap": "Textures/Current_Hair_GLB_Normal.png",
+      "metallicSmoothnessMap": "Textures/Current_Hair_GLB_MetallicSmoothness.png",
+      "maskMap": "Textures/Current_Hair_GLB_HDRPMask.png",
+      "transparent": true,
+      "doubleSided": true
+    },
+    {
+      "name": "Hazel Realistic.l GLB",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.4000000059604645,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/Hazel_Realistic_l_GLB_BaseColor.png",
+      "normalMap": "Textures/Hazel_Realistic_l_GLB_Normal.png",
+      "metallicSmoothnessMap": "Textures/Hazel_Realistic_l_GLB_MetallicSmoothness.png",
+      "maskMap": "Textures/Hazel_Realistic_l_GLB_HDRPMask.png",
+      "transparent": true,
+      "doubleSided": true
+    },
+    {
+      "name": "Hazel Realistic.r GLB",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.4000000059604645,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/Hazel_Realistic_r_GLB_BaseColor.png",
+      "normalMap": "Textures/Hazel_Realistic_r_GLB_Normal.png",
+      "metallicSmoothnessMap": "Textures/Hazel_Realistic_r_GLB_MetallicSmoothness.png",
+      "maskMap": "Textures/Hazel_Realistic_r_GLB_HDRPMask.png",
+      "transparent": true,
+      "doubleSided": true
+    },
+    {
+      "name": "Head GLB",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.4000000059604645,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/Head_GLB_BaseColor.png",
+      "normalMap": "Textures/Head_GLB_Normal.png",
+      "metallicSmoothnessMap": "Textures/Head_GLB_MetallicSmoothness.png",
+      "maskMap": "Textures/Head_GLB_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Material.004",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/Material_004_BaseColor.png",
+      "normalMap": "Textures/Material_004_Normal.png",
+      "metallicSmoothnessMap": "Textures/Material_004_MetallicSmoothness.png",
+      "maskMap": "Textures/Material_004_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "frames",
+      "baseColor": [
+        0.012639724649488926,
+        0.012776652351021767,
+        0.030239287763834,
+        1.0
+      ],
+      "metallic": 0.5272727608680725,
+      "roughness": 0.20454546809196472,
+      "normalStrength": 0.0,
+      "baseMap": "",
+      "normalMap": "",
+      "metallicSmoothnessMap": "Textures/frames_MetallicSmoothness.png",
+      "maskMap": "Textures/frames_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "lambert10",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/lambert10_BaseColor.png",
+      "normalMap": "Textures/lambert10_Normal.png",
+      "metallicSmoothnessMap": "Textures/lambert10_MetallicSmoothness.png",
+      "maskMap": "Textures/lambert10_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "lambert11",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/lambert11_BaseColor.png",
+      "normalMap": "Textures/lambert11_Normal.png",
+      "metallicSmoothnessMap": "Textures/lambert11_MetallicSmoothness.png",
+      "maskMap": "Textures/lambert11_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "lambert13",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/lambert13_BaseColor.png",
+      "normalMap": "Textures/lambert13_Normal.png",
+      "metallicSmoothnessMap": "Textures/lambert13_MetallicSmoothness.png",
+      "maskMap": "Textures/lambert13_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "lambert15",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/lambert15_BaseColor.png",
+      "normalMap": "Textures/lambert15_Normal.png",
+      "metallicSmoothnessMap": "Textures/lambert15_MetallicSmoothness.png",
+      "maskMap": "Textures/lambert15_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "lambert17",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/lambert17_BaseColor.png",
+      "normalMap": "Textures/lambert17_Normal.png",
+      "metallicSmoothnessMap": "Textures/lambert17_MetallicSmoothness.png",
+      "maskMap": "Textures/lambert17_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "lambert38",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/lambert38_BaseColor.png",
+      "normalMap": "Textures/lambert38_Normal.png",
+      "metallicSmoothnessMap": "Textures/lambert38_MetallicSmoothness.png",
+      "maskMap": "Textures/lambert38_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "lambert7",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/lambert7_BaseColor.png",
+      "normalMap": "Textures/lambert7_Normal.png",
+      "metallicSmoothnessMap": "Textures/lambert7_MetallicSmoothness.png",
+      "maskMap": "Textures/lambert7_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "lambert9",
+      "baseColor": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.0,
+      "roughness": 0.5,
+      "normalStrength": 1.0,
+      "baseMap": "Textures/lambert9_BaseColor.png",
+      "normalMap": "Textures/lambert9_Normal.png",
+      "metallicSmoothnessMap": "Textures/lambert9_MetallicSmoothness.png",
+      "maskMap": "Textures/lambert9_HDRPMask.png",
+      "transparent": false,
+      "doubleSided": true
+    }
+  ]
+}

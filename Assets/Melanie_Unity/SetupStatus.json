@@ -1,0 +1,139 @@
+{
+    "success": true,
+    "pipeline": "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset",
+    "model": "Assets/Melanie_Checked_Shirt_Unity.fbx",
+    "error": "",
+    "materials": 16,
+    "renderers": 12,
+    "missingExpectedBaseMaps": 0,
+    "rendererMaterials": [
+        {
+            "renderer": "Arms & Legs Current Export",
+            "material": "Body",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/Body_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Brows n Lashes Current Export",
+            "material": "Brows",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/Brows_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Casual Belt Current Export",
+            "material": "lambert10",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/lambert10_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Casual Belt Current Export",
+            "material": "lambert11",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/lambert11_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Casual Pants Current Export",
+            "material": "lambert9",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/lambert9_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Casual Shirt Current Export",
+            "material": "lambert17",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/lambert17_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Casual Shirt Current Export",
+            "material": "lambert7",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/lambert7_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Casual Shirt Current Export",
+            "material": "lambert15",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/lambert15_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Casual Shirt Current Export",
+            "material": "lambert13",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/lambert13_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Casual T-Shirt Current Export",
+            "material": "lambert38",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/lambert38_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Hair_ART Current Export",
+            "material": "Current Hair GLB",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/Current_Hair_GLB_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Hazel Realistic.l Current Export",
+            "material": "Hazel Realistic.l GLB",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/Hazel_Realistic_l_GLB_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Hazel Realistic.r Current Export",
+            "material": "Hazel Realistic.r GLB",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/Hazel_Realistic_r_GLB_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Head Current Export",
+            "material": "Head GLB",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/Head_GLB_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Head.001 Current Export",
+            "material": "frames",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "",
+            "expectedBaseMap": false,
+            "validBaseMap": true
+        },
+        {
+            "renderer": "Heel Current Export",
+            "material": "Material.004",
+            "shader": "Universal Render Pipeline/Lit",
+            "baseTexture": "Assets/Melanie_Unity/Textures/Material_004_BaseColor.png",
+            "expectedBaseMap": true,
+            "validBaseMap": true
+        }
+    ]
+}

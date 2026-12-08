@@ -81,6 +81,7 @@ public partial class NetworkGameManager : NetworkBehaviour
     private GamePhase _lastServerPhase = (GamePhase)(-1);
 
     private PlayerRoleManager _roleManager;
+    private RoleRevealScreen _roleReveal;
     private NightActionManager _nightActionManager;
     private VoteManager _voteManager;
     private TaskManager _taskManager;
@@ -180,7 +181,7 @@ public partial class NetworkGameManager : NetworkBehaviour
     {
         return phase switch
         {
-            GamePhase.RoleAssign => 3f, // short buffer so clients receive their role RPC
+            GamePhase.RoleAssign => 5f, // allow time to receive and read the assigned role
             GamePhase.Day => dayDuration,
             GamePhase.Sunset => sunsetDuration,
             GamePhase.Night => nightDuration,
@@ -593,10 +594,34 @@ public partial class NetworkGameManager : NetworkBehaviour
         StartTimerForCurrentPhase();
     }
 
+    public override void Despawned(NetworkRunner runner, bool hasState)
+    {
+        _roleReveal?.Destroy();
+        _roleReveal = null;
+    }
+
+    private void UpdateRoleReveal()
+    {
+        if (CurrentPhase != GamePhase.RoleAssign)
+        {
+            _roleReveal?.Hide();
+            return;
+        }
+
+        _roleReveal ??= new RoleRevealScreen();
+        PlayerRole? role = _roleManager != null && _roleManager.HasReceivedRole
+            ? _roleManager.LocalRole
+            : null;
+        _roleReveal.Show(role);
+    }
+
+
     // Runs on every client (including host) once per rendered frame — good place to
     // detect phase changes locally and drive UI/logic that doesn't need to touch the network.
     public override void Render()
     {
+        UpdateRoleReveal();
+
         if (CurrentPhase != _lastSeenPhase)
         {
             _lastSeenPhase = CurrentPhase;
@@ -609,6 +634,23 @@ public partial class NetworkGameManager : NetworkBehaviour
         // TEMP: just log for now so we can verify the state machine over the network.
         // Later this is where we'll swap HUD panels, enable/disable role-specific UI, etc.
         Debug.Log($"[NetworkGameManager] Phase changed to: {newPhase} (Remaining: {GetRemainingTime():F1}s)");
+    }
+
+    public bool TryGetSkyClock(out GamePhase phase, out float progress)
+    {
+        phase = CurrentPhase;
+        float remaining = PhaseTimer.RemainingTime(Runner) ?? GetDurationForPhase(phase);
+        if (phase == GamePhase.Discussion || phase == GamePhase.Voting)
+        {
+            phase = ResumePhaseAfterMeeting;
+            remaining = ResumePhaseTimeRemaining;
+        }
+
+        progress = 0f;
+        if (!IsFreeRoamPhase(phase)) return false;
+
+        progress = Mathf.Clamp01(1f - remaining / Mathf.Max(0.01f, GetDurationForPhase(phase)));
+        return true;
     }
 
     // Handy for UI countdown text later.

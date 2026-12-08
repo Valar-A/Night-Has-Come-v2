@@ -647,6 +647,12 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
             cameraYaw = CameraFollow.Instance.MovementYaw;
         }
 
+        if (TaskInteractionUI.IsPuzzleOpen)
+        {
+            input.Set(new NetworkInputData { cameraYaw = cameraYaw });
+            return;
+        }
+
         var data = new NetworkInputData
         {
             horizontal = Input.GetAxisRaw("Horizontal"),

@@ -1,3 +1,4 @@
+# Unity generated folders
 /[Ll]ibrary/
 /[Tt]emp/
 /[Oo]bj/
@@ -5,19 +6,25 @@
 /[Bb]uilds/
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
 
+# IDE generated files
+.vs/
+.vscode/
+.idea/
 *.csproj
-*.unityproj
 *.sln
-*.suo
 *.user
-*.userprefs
+*.suo
+*.tmp
 *.pidb
-*.booproj
-*.svd
 *.pdb
-*.opendb
-*.VC.db
 
+# Android builds
+*.apk
+*.aab
+
+# System files
 .DS_Store
 Thumbs.db
