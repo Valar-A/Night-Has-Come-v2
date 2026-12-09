@@ -9,7 +9,6 @@ internal sealed class MenuClassroomVideo : MonoBehaviour
     private Material _clear, _glass;
     private RenderTexture _frame;
     private VideoPlayer _player;
-    private TMP_FontAsset _serif;
 
     private static MenuClassroomVideo Shared
     {
@@ -71,25 +70,26 @@ internal sealed class MenuClassroomVideo : MonoBehaviour
 
     private static RawImage Surface(Transform parent, string name, float x, float y, float w, float h, bool glass)
     {
-        var video = Shared;
         var image = FigmaMenu.Rect(parent, name, x, y, w, h).gameObject.AddComponent<RawImage>();
+        image.raycastTarget = !glass;
+        if (Application.isPlaying) BindSurface(image, glass);
+        else image.color = glass ? new Color32(25, 28, 34, 220) : new Color32(10, 14, 20, 255);
+        return image;
+    }
+
+    internal static void BindSurface(RawImage image, bool glass)
+    {
+        var video = Shared;
         image.texture = video._frame;
         image.material = glass ? video._glass : video._clear;
         image.color = video._frame != null ? Color.white : new Color(.04f, .045f, .05f);
-        image.raycastTarget = !glass;
-        return image;
     }
 
     internal static TMP_Text Label(Transform parent, string text, float x, float y, float w, float h, float size)
     {
         var label = FigmaMenu.Rect(parent, "Text", x, y, w, h).gameObject.AddComponent<TextMeshProUGUI>();
-        var video = Shared;
-        if (video._serif == null)
-        {
-            var font = Resources.Load<Font>("FigmaUI/CormorantGaramond");
-            if (font != null) video._serif = TMP_FontAsset.CreateFontAsset(font);
-        }
-        if (video._serif != null) label.font = video._serif;
+        var font = Resources.Load<TMP_FontAsset>("FigmaUI/Menu Serif");
+        if (font != null) label.font = font;
         label.text = text;
         label.fontSize = size;
         label.alignment = TextAlignmentOptions.Center;
@@ -117,7 +117,6 @@ internal sealed class MenuClassroomVideo : MonoBehaviour
         }
         if (_clear != null) Destroy(_clear);
         if (_glass != null) Destroy(_glass);
-        if (_serif != null) Destroy(_serif);
         if (_shared == this) _shared = null;
     }
 }
