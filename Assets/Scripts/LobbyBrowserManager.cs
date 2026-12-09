@@ -17,6 +17,9 @@ public class LobbyBrowserManager : MonoBehaviour, INetworkRunnerCallbacks
     [SerializeField] private SessionListItem rowPrefab;
     [SerializeField] private NetworkBootstrap networkBootstrap;
 
+    internal event Action<IReadOnlyList<SessionInfo>> MenuSessions;
+    internal event Action<string> MenuFailure;
+
     private NetworkRunner _browseRunner;
     private readonly List<SessionListItem> _spawnedRows = new();
 
@@ -30,11 +33,14 @@ public class LobbyBrowserManager : MonoBehaviour, INetworkRunnerCallbacks
         _browseRunner.AddCallbacks(this);
 
         Debug.Log("[LobbyBrowserManager DEBUG] Calling JoinSessionLobby...");
-        var result = await _browseRunner.JoinSessionLobby(SessionLobby.Custom, NetworkBootstrap.PublicLobbyName);
+        var runner = _browseRunner;
+        var result = await runner.JoinSessionLobby(SessionLobby.Custom, NetworkBootstrap.PublicLobbyName);
+        if (_browseRunner != runner) return;
 
         if (!result.Ok)
         {
             Debug.LogWarning($"[LobbyBrowserManager] Failed to join session lobby: {result.ShutdownReason}");
+            MenuFailure?.Invoke($"Could not load public lobbies: {result.ShutdownReason}");
             StopBrowsing();
         }
         else
@@ -61,6 +67,13 @@ public class LobbyBrowserManager : MonoBehaviour, INetworkRunnerCallbacks
     // any time a session is created, a player count changes, or a session closes.
     public void OnSessionListUpdated(NetworkRunner runner, List<SessionInfo> sessionList)
     {
+        if (runner != _browseRunner) return;
+        if (MenuSessions != null)
+        {
+            MenuSessions.Invoke(sessionList);
+            return;
+        }
+
         Debug.Log($"[LobbyBrowserManager DEBUG] OnSessionListUpdated fired — {sessionList.Count} total session(s) received.");
         foreach (var s in sessionList)
         {

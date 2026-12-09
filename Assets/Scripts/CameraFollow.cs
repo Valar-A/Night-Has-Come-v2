@@ -217,7 +217,7 @@ public class CameraFollow : MonoBehaviour
             || NetworkGameManager.IsFreeRoamPhase(gm.CurrentPhase);
         bool overUI = UnityEngine.EventSystems.EventSystem.current != null
             && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject();
-        if (TaskInteractionUI.IsPuzzleOpen)
+        if (TaskInteractionUI.IsPuzzleOpen || FigmaTargetCards.IsOpen)
         {
             ReleaseCursor();
             _wasFirstPersonLook = false;

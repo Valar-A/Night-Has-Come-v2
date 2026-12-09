@@ -32,6 +32,15 @@ public class NightActionUIManager : MonoBehaviour
     private TMP_Text _buttonLabel;
     private PlayerRef? _nearbyTarget;
     private int _nearbyTargetLabelIndex;
+    private FigmaTargetCards _targetCards;
+
+    private void OnDisable() => CloseTargetCards();
+
+    private void CloseTargetCards()
+    {
+        _targetCards?.Dispose();
+        _targetCards = null;
+    }
 
     // Rebinding the panel never resets the server's cooldown.
     private void OnEnable()
@@ -53,6 +62,8 @@ public class NightActionUIManager : MonoBehaviour
     {
         FindNearbyTarget();
         UpdateKillButtonState();
+        if (_targetCards != null && (Input.GetKeyDown(KeyCode.Escape) || !_nearbyTarget.HasValue))
+            CloseTargetCards();
     }
 
     // Server authority does the actual alive/role/range validation again in
@@ -107,8 +118,26 @@ public class NightActionUIManager : MonoBehaviour
         var local = GetLocalState();
         if (local == null || !local.MafiaAbilitiesInitialized || local.KillCooldownRemaining > 0f) return;
 
-        _requestPendingUntil = Time.unscaledTime + 1f;
-        NightActionManager.Instance.RPC_SubmitMafiaTarget(_nearbyTarget.Value);
+        if (_targetCards != null) return;
+        var gm = NetworkGameManager.Instance;
+        var localObject = gm.Runner.GetPlayerObject(gm.Runner.LocalPlayer);
+        var targets = gm.Runner.ActivePlayers.OrderBy(player => player.PlayerId)
+            .Select((player, index) => (Player: player, Label: $"P{index + 1}"))
+            .Where(entry =>
+            {
+                if (entry.Player == gm.Runner.LocalPlayer) return false;
+                var target = gm.Runner.GetPlayerObject(entry.Player);
+                return target != null && target.TryGetComponent(out PlayerState state) && state.IsAlive
+                    && Vector3.Distance(localObject.transform.position, target.transform.position)
+                        <= Mathf.Min(killRange, PlayerState.KillRange);
+            }).ToArray();
+        if (targets.Length == 0) return;
+        _targetCards = new FigmaTargetCards(targets.Select(entry => entry.Label).ToArray(), index =>
+        {
+            _requestPendingUntil = Time.unscaledTime + 1f;
+            NightActionManager.Instance?.RPC_SubmitMafiaTarget(targets[index].Player);
+            CloseTargetCards();
+        }, CloseTargetCards);
 
         UpdateKillButtonState();
     }

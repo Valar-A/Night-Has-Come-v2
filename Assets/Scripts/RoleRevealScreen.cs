@@ -8,6 +8,7 @@ internal sealed class RoleRevealScreen
     private readonly TextMeshProUGUI _title;
     private readonly UnityEngine.UI.Image _accent;
     private PlayerRole? _shownRole;
+    private readonly Image _figmaArt;
 
     public RoleRevealScreen()
     {
@@ -45,6 +46,13 @@ internal sealed class RoleRevealScreen
         _title.fontStyle = FontStyles.Bold;
         _title.text = "Assigning role…";
         _title.color = new Color32(222, 229, 240, 255);
+
+        var frame = FigmaMenu.Rect(_root.transform, "Figma Role Frame", 0, 0, 1920, 1080);
+        var fit = frame.gameObject.AddComponent<AspectRatioFitter>();
+        fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        fit.aspectRatio = 16f / 9f;
+        _figmaArt = FigmaMenu.Rect(frame, "Role Artwork", 0, 0, 1920, 1080).gameObject.AddComponent<Image>();
+        frame.gameObject.SetActive(false);
     }
 
     public void Show(PlayerRole? role)
@@ -52,6 +60,16 @@ internal sealed class RoleRevealScreen
         if (!_root.activeSelf) _root.SetActive(true);
         if (role == _shownRole) return;
         _shownRole = role;
+        if (_figmaArt.sprite != null) Object.Destroy(_figmaArt.sprite);
+        string asset = role switch
+        {
+            PlayerRole.Civilian => "Survivor",
+            PlayerRole.Mafia => "Mafia",
+            PlayerRole.Sheriff => "Sheriff",
+            _ => null
+        };
+        _figmaArt.sprite = asset != null ? FigmaMenu.LoadArt(asset) : null;
+        _figmaArt.transform.parent.gameObject.SetActive(_figmaArt.sprite != null);
 
         (string name, Color32 color) = role switch
         {
@@ -72,6 +90,7 @@ internal sealed class RoleRevealScreen
     public void Destroy()
     {
         Hide();
+        if (_figmaArt.sprite != null) Object.Destroy(_figmaArt.sprite);
         Object.Destroy(_root);
     }
 

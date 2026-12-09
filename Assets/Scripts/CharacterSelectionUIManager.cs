@@ -41,6 +41,17 @@ public class CharacterSelectionUIManager : MonoBehaviour
         }
     }
 
+    private FigmaCharacterCards _figmaCards;
+
+    private void Start()
+    {
+        if (enabled) _figmaCards = new FigmaCharacterCards(transform, characterButtons);
+    }
+
+    private void OnEnable() => _figmaCards?.SetVisible(true);
+    private void OnDisable() => _figmaCards?.SetVisible(false);
+    private void OnDestroy() => _figmaCards?.Dispose();
+
     private void Update()
     {
         NetworkGameManager gm = NetworkGameManager.Instance;

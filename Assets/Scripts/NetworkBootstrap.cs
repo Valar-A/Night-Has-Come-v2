@@ -166,6 +166,7 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
     // Prevents a second Host/Join click from starting an overlapping attempt
     // while a previous one is still in flight — two concurrent StartGame() calls
     // would fight over the same _runner field and corrupt each other's state.
+    internal event System.Action<string> MenuResult;
     private bool _isConnecting;
 
     // CONFIRMED LIVE BUG this was added to fix: _isConnecting above only guards
@@ -373,6 +374,7 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
                 // handled outcome, not a real bug. Using LogError here would trip Unity's
                 // "Error Pause" (if enabled in the Console), auto-pausing Play mode.
                 Debug.LogWarning($"[NetworkBootstrap] Failed to start: {result.ShutdownReason}");
+                MenuResult?.Invoke($"Connection failed: {result.ShutdownReason}");
 
                 if (mode == GameMode.Client)
                 {
@@ -439,6 +441,7 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
             // Catch-all safety net: whatever went wrong (network layer exception, timeout,
             // anything), never leave the player stuck with a dead Join button.
             Debug.LogWarning($"[NetworkBootstrap] StartGame threw an exception: {ex.Message}");
+            MenuResult?.Invoke("Connection failed. Try again.");
 
             if (mode == GameMode.Client)
             {
@@ -647,7 +650,7 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
             cameraYaw = CameraFollow.Instance.MovementYaw;
         }
 
-        if (TaskInteractionUI.IsPuzzleOpen)
+        if (TaskInteractionUI.IsPuzzleOpen || FigmaTargetCards.IsOpen)
         {
             input.Set(new NetworkInputData { cameraYaw = cameraYaw });
             return;
