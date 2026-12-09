@@ -45,7 +45,7 @@ public class CharacterSelectionUIManager : MonoBehaviour
 
     private void Start()
     {
-        if (enabled) _figmaCards = new FigmaCharacterCards(transform, characterButtons);
+        if (enabled) _figmaCards = new FigmaCharacterCards(characterButtons, characterPortraits);
     }
 
     private void OnEnable() => _figmaCards?.SetVisible(true);

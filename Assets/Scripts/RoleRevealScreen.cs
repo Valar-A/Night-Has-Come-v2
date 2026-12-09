@@ -25,40 +25,29 @@ internal sealed class RoleRevealScreen
         scaler.referenceResolution = new Vector2(1920, 1080);
         scaler.matchWidthOrHeight = 0.5f;
 
-        AddImage("Backdrop", _root.transform, Vector2.zero, Vector2.one,
-            new Color32(9, 12, 18, 255)).raycastTarget = true;
-
-        RectTransform panel = AddImage("Role Card", _root.transform,
-            new Vector2(0.15f, 0.26f), new Vector2(0.85f, 0.74f),
-            new Color32(20, 26, 36, 255)).rectTransform;
-
-        _accent = AddImage("Accent", panel, new Vector2(0.44f, 0.16f),
-            new Vector2(0.56f, 0.171f), new Color32(145, 160, 181, 255));
-
-        TextMeshProUGUI heading = AddText("Heading", panel, new Vector2(0.08f, 0.64f),
-            new Vector2(0.92f, 0.83f), 36);
-        heading.text = "YOUR ROLE";
-        heading.characterSpacing = 8;
-        heading.color = new Color32(185, 196, 213, 255);
-
-        _title = AddText("Role Name", panel, new Vector2(0.08f, 0.25f),
-            new Vector2(0.92f, 0.65f), 106);
-        _title.fontStyle = FontStyles.Bold;
-        _title.text = "Assigning role…";
-        _title.color = new Color32(222, 229, 240, 255);
-
-        var frame = FigmaMenu.Rect(_root.transform, "Figma Role Frame", 0, 0, 1920, 1080);
+        MenuClassroomVideo.Background(_root.transform);
+        var frame = FigmaMenu.Rect(_root.transform, "Role Frame", 0, 0, 1920, 1080);
         var fit = frame.gameObject.AddComponent<AspectRatioFitter>();
         fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
         fit.aspectRatio = 16f / 9f;
-        _figmaArt = FigmaMenu.Rect(frame, "Role Artwork", 0, 0, 1920, 1080).gameObject.AddComponent<Image>();
-        frame.gameObject.SetActive(false);
+        MenuClassroomVideo.Glass(frame, 550, 75, 820, 925);
+        var heading = MenuClassroomVideo.Label(frame, "YOUR ROLE", 540, 130, 840, 130, 59);
+        heading.characterSpacing = 10;
+
+        _title = (TextMeshProUGUI)MenuClassroomVideo.Label(frame, "Assigning role…", 550, 420, 820, 155, 76);
+        _accent = FigmaMenu.Rect(frame, "Accent", 882, 603, 156, 3).gameObject.AddComponent<Image>();
+        _accent.raycastTarget = false;
+        _figmaArt = FigmaMenu.Rect(frame, "Role Artwork", 755, 287, 410, 645).gameObject.AddComponent<Image>();
+        _figmaArt.preserveAspect = true;
+        _figmaArt.raycastTarget = false;
+        _figmaArt.enabled = false;
+        _root.SetActive(false);
     }
 
     public void Show(PlayerRole? role)
     {
         if (!_root.activeSelf) _root.SetActive(true);
-        if (role == _shownRole) return;
+        if (role.HasValue && role == _shownRole) return;
         _shownRole = role;
         if (_figmaArt.sprite != null) Object.Destroy(_figmaArt.sprite);
         string asset = role switch
@@ -68,8 +57,10 @@ internal sealed class RoleRevealScreen
             PlayerRole.Sheriff => "Sheriff",
             _ => null
         };
-        _figmaArt.sprite = asset != null ? FigmaMenu.LoadArt(asset) : null;
-        _figmaArt.transform.parent.gameObject.SetActive(_figmaArt.sprite != null);
+        _figmaArt.sprite = LoadCard(asset);
+        _figmaArt.enabled = _figmaArt.sprite != null;
+        _title.enabled = !_figmaArt.enabled;
+        _accent.enabled = !_figmaArt.enabled;
 
         (string name, Color32 color) = role switch
         {
@@ -94,38 +85,14 @@ internal sealed class RoleRevealScreen
         Object.Destroy(_root);
     }
 
-    private static UnityEngine.UI.Image AddImage(string name, Transform parent,
-        Vector2 min, Vector2 max, Color32 color)
+    private static Sprite LoadCard(string asset)
     {
-        RectTransform rect = AddRect(name, parent, min, max);
-        var image = rect.gameObject.AddComponent<UnityEngine.UI.Image>();
-        image.color = color;
-        image.raycastTarget = false;
-        return image;
-    }
+        if (asset == null) return null;
+        var texture = Resources.Load<Texture2D>("FigmaUI/" + asset);
+        if (texture == null) return null;
 
-    private static TextMeshProUGUI AddText(string name, Transform parent,
-        Vector2 min, Vector2 max, float maxSize)
-    {
-        RectTransform rect = AddRect(name, parent, min, max);
-        var text = rect.gameObject.AddComponent<TextMeshProUGUI>();
-        text.alignment = TextAlignmentOptions.Center;
-        text.enableAutoSizing = true;
-        text.fontSizeMin = 12;
-        text.fontSizeMax = maxSize;
-        text.textWrappingMode = TextWrappingModes.NoWrap;
-        text.raycastTarget = false;
-        return text;
-    }
-
-    private static RectTransform AddRect(string name, Transform parent, Vector2 min, Vector2 max)
-    {
-        var rect = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
-        rect.SetParent(parent, false);
-        rect.anchorMin = min;
-        rect.anchorMax = max;
-        rect.offsetMin = Vector2.zero;
-        rect.offsetMax = Vector2.zero;
-        return rect;
+        var bounds = new Rect(texture.width * .394f, texture.height * .138f,
+            texture.width * .212f, texture.height * .588f);
+        return Sprite.Create(texture, bounds, new Vector2(.5f, .5f));
     }
 }
