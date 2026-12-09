@@ -50,10 +50,12 @@ internal sealed class FigmaTargetCards
         MakeLabel(_previous.transform, "‹", 72, Color.white);
         _next = MakeButton(frame, "Next", 1615, 460, 140, 140, () => { _page++; _selected = -1; Refresh(); });
         _confirm = MakeButton(frame, "Confirm target", 798, 899, 321, 72, () => { if (_selected >= 0) confirm(_selected); });
-        _confirm.targetGraphic.color = new Color32(42,42,45,255);
-        MakeLabel(_confirm.transform, "CONFIRM", 27, Color.white);
+        var plate = FigmaMenu.Rect(_confirm.transform, "Confirm Plate", 0, 0, 1920, 1080).gameObject.AddComponent<Image>();
+        plate.raycastTarget = false;
+        plate.color = new Color32(42, 42, 45, 255);
+        FigmaLabelHover.Attach(_confirm, MakeLabel(_confirm.transform, "CONFIRM", 27, Color.white).rectTransform);
         var back = MakeButton(frame, "Back", 225, 899, 250, 72, close);
-        MakeLabel(back.transform, "BACK", 27, Color.white);
+        FigmaLabelHover.Attach(back, MakeLabel(back.transform, "BACK", 27, Color.white).rectTransform);
         Refresh();
         if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(_cards[0].gameObject);
     }

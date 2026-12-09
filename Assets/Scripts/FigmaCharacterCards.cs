@@ -18,8 +18,8 @@ internal sealed class FigmaCharacterCards
     internal FigmaCharacterCards(Transform owner, Button[] original)
     {
         _original = original;
-        _first = FigmaMenu.LoadArt("Character");
-        _later = FigmaMenu.LoadArt("Character2");
+        _first = FigmaMenu.LoadArt("CharacterClean") ?? FigmaMenu.LoadArt("Character");
+        _later = FigmaMenu.LoadArt("Character2Clean") ?? FigmaMenu.LoadArt("Character2");
         _root = new GameObject("Figma Character Selection", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         var canvas = _root.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -50,11 +50,13 @@ internal sealed class FigmaCharacterCards
         }
         _previous = ActionButton(frame, "Previous page", 70, 445, 125, 180, () => ChangePage(-1));
         _next = ActionButton(frame, "Next page", 1660, 445, 145, 180, () => ChangePage(1));
-        ActionButton(frame, "Back", 224, 870, 320, 75, () => NetworkBootstrap.Instance?.LeaveToMainMenu());
+        var back = ActionButton(frame, "Back", 224, 870, 320, 75, () => NetworkBootstrap.Instance?.LeaveToMainMenu());
+        FigmaMenuLabels.Bind("Character", "Back", back, new Rect(224, 870, 320, 75));
         _confirm = ActionButton(frame, "Confirm", 1360, 870, 320, 75, () =>
         {
             if (_selected >= 0 && _original[_selected].interactable) _original[_selected].onClick.Invoke();
         });
+        FigmaMenuLabels.Bind("Character", "Confirm", _confirm, new Rect(1360, 870, 320, 75));
         _root.AddComponent<FigmaCharacterCardUpdater>().Refresh = Refresh;
         Refresh();
         if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(_cards[0].gameObject);

@@ -108,7 +108,7 @@ internal sealed class FigmaMenu : MonoBehaviour
         }
         _screen = screen;
         if (_art.sprite != null) Destroy(_art.sprite);
-        _art.sprite = LoadArt(screen);
+        _art.sprite = LoadArt(screen + "Clean") ?? LoadArt(screen);
         _page = Rect(_frame, screen, 0, 0, 1920, 1080);
         _status = Label(_page, "", 250, 978, 1420, 60, 30);
 
@@ -153,8 +153,8 @@ internal sealed class FigmaMenu : MonoBehaviour
         ButtonAt("Rules", 300, 447, 450, 127, () => body.text = rules);
         ButtonAt("Steps", 300, 575, 450, 127, () => body.text = "Steps\n\nCreate or join a lobby, choose a character, then read your role when the host starts.");
         ButtonAt("Controls", 300, 704, 450, 127, () => body.text = "Controls\n\nWASD · Move\nMouse · Look\nF · Interact\nTab · Assigned tasks");
-        Label(_page, "BACK", 115, 911, 240, 72, 28);
-        ButtonAt("Back", 115, 911, 240, 72, () => Show("Main"));
+        var backLabel = Label(_page, "BACK", 115, 911, 240, 72, 28);
+        ButtonAt("Back", 115, 911, 240, 72, () => Show("Main"), backLabel.rectTransform);
     }
 
     private void BuildJoin()
@@ -188,12 +188,12 @@ internal sealed class FigmaMenu : MonoBehaviour
 
     private void BuildCreate()
     {
-        Label(_page, "‹", 866, 405, 92, 70, 40);
+        var fewer = Label(_page, "‹", 866, 405, 92, 70, 40);
         var count = Label(_page, _players.ToString(), 970, 405, 135, 70, 38);
-        Label(_page, "›", 1114, 405, 92, 70, 40);
+        var more = Label(_page, "›", 1114, 405, 92, 70, 40);
         void Change(int delta) { _players = Mathf.Clamp(_players + delta, 5, 10); count.text = _players.ToString(); }
-        ButtonAt("Fewer players", 866, 405, 92, 70, () => Change(-1));
-        ButtonAt("More players", 1114, 405, 92, 70, () => Change(1));
+        ButtonAt("Fewer players", 866, 405, 92, 70, () => Change(-1), fewer.rectTransform);
+        ButtonAt("More players", 1114, 405, 92, 70, () => Change(1), more.rectTransform);
         var two = Label(_page, _mafia == 2 ? "✓" : "", 927, 550, 32, 32, 27);
         var three = Label(_page, _mafia == 3 ? "✓" : "", 1214, 550, 32, 32, 27);
         var pub = Label(_page, _public ? "✓" : "", 927, 680, 32, 32, 27);
@@ -248,11 +248,12 @@ internal sealed class FigmaMenu : MonoBehaviour
             float height = 1080f / count;
             Label(_lobbyRows, session.Name, 50, y, 480, height, 28);
             Label(_lobbyRows, $"{session.PlayerCount}/{session.MaxPlayers}", 565, y, 480, height, 28);
-            var label = Label(_lobbyRows, "JOIN", 1510, y, 350, height, 27);
-            var hit = label.rectTransform.gameObject.AddComponent<Button>();
-            var background = Rect(label.transform, "Hit area", 0, 0, 1920, 1080).gameObject.AddComponent<Image>();
-            background.color = new Color(1, 1, 1, .12f);
+            var hitArea = Rect(_lobbyRows, "Join Lobby Row", 1510, y, 350, height);
+            var background = hitArea.gameObject.AddComponent<Image>();
+            var hit = hitArea.gameObject.AddComponent<Button>();
             hit.targetGraphic = background;
+            var joinLabel = Label(hitArea, "JOIN", 0, 0, 1920, 1080, 27);
+            FigmaLabelHover.Attach(hit, joinLabel.rectTransform);
             string code = session.Name;
             hit.onClick.AddListener(() =>
             {
@@ -274,18 +275,18 @@ internal sealed class FigmaMenu : MonoBehaviour
 #endif
     }
 
-    private void ButtonAt(string name, float x, float y, float w, float h, Action action)
+    private void ButtonAt(string name, float x, float y, float w, float h, Action action, RectTransform dynamicLabel = null)
     {
         var image = Rect(_page, name, x, y, w, h).gameObject.AddComponent<Image>();
         var button = image.gameObject.AddComponent<Button>();
         button.targetGraphic = image;
-        var colors = button.colors;
-        colors.normalColor = new Color(1, 1, 1, 0);
-        colors.highlightedColor = new Color(.75f, .86f, 1, .22f);
-        colors.selectedColor = new Color(.75f, .86f, 1, .28f);
-        colors.pressedColor = new Color(.75f, .86f, 1, .4f);
-        button.colors = colors;
-        image.CrossFadeColor(colors.normalColor, 0, true, true);
+        if (dynamicLabel != null)
+            FigmaLabelHover.Attach(button, dynamicLabel);
+        else if (!FigmaMenuLabels.Bind(_screen, name, button, new Rect(x,y,w,h)))
+        {
+            button.transition = Selectable.Transition.None;
+            image.color = Color.clear;
+        }
         button.onClick.AddListener(() => action());
     }
 
