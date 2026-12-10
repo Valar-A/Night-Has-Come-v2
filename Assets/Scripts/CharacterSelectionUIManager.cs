@@ -72,6 +72,7 @@ public class CharacterSelectionUIManager : MonoBehaviour
         UpdatePendingRequest();
         RefreshSlots(gm);
         RefreshStatus(gm);
+        _figmaCards?.SetFeedback(_pendingCharacterId >= 0 || Time.unscaledTime < _feedbackUntil ? _feedback : "");
     }
 
     private bool HasCompleteInspectorSetup()
@@ -174,6 +175,7 @@ public class CharacterSelectionUIManager : MonoBehaviour
                 && !isMine
                 && _pendingCharacterId < 0;
 
+            _figmaCards?.SetAvailability(characterId, characterButtons[characterId].interactable, takenByOther);
             takenOverlays[characterId].SetActive(takenByOther);
             if (takenByOther) takenLabels[characterId].text = $"TAKEN\nP{ownerNumbers[characterId]}";
         }
