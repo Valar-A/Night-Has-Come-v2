@@ -1,4 +1,4 @@
-// Touched to force a domain reload across all Editor instances after a Fusion
+﻿// Touched to force a domain reload across all Editor instances after a Fusion
 // prefab-table rebuild, so every peer's NetworkProjectConfig.Global cache
 // reflects the same table (a plain AssetDatabase.Refresh() on its own didn't
 // reliably invalidate the already-loaded in-memory config on a running instance).
@@ -181,7 +181,7 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
     // silently orphaning the live _runner (never shut down) and overwriting the
     // field with a brand new one — then called _runner.StartGame() again with
     // Scene = ConnectScene in LoadSceneMode.Single, which force-unloads/reloads
-    // every currently loaded scene including GameplayScene/LobbyScene. That is
+    // every currently loaded scene including GameplayScene and the in-scene lobby. That is
     // exactly what created a SECOND duplicate lobby out from under the first,
     // live one, and is the most likely explanation for the live-observed
     // "Host Setup panel came back with IsReady=False and a pile of console
@@ -352,7 +352,7 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
         {
             CreateRunner($"{mode}_{_sessionName}");
 
-            var sceneRef = SceneRef.FromIndex(SceneManager.GetActiveScene().buildIndex);
+            var sceneRef = SceneRef.FromIndex(SceneUtility.GetBuildIndexByScenePath("Assets/Scenes/ConnectScene.unity"));
             var sceneInfo = new NetworkSceneInfo();
             if (sceneRef.IsValid)
                 sceneInfo.AddSceneRef(sceneRef, LoadSceneMode.Single);
@@ -485,7 +485,7 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
     // itself guards against leaking (see PendingResumePhase/PendingResumeRoles/
     // MigrationResumedPastLobby comments above), and reloads ConnectScene as
     // LoadSceneMode.Single. Single unloads whatever else is currently loaded
-    // (LobbyScene/GameplayScene and everything spawned in them) — NetworkBootstrap
+    // (GameplayScene and everything spawned in the match) — NetworkBootstrap
     // itself survives that unload because Awake() already marked its own GameObject
     // DontDestroyOnLoad, exactly like it survives a Host Migration's own scene reload.
     //
@@ -631,19 +631,8 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
         // authoritative sim for every player and would otherwise use the HOST's own
         // camera instead of this player's camera (see PlayerMovement.cs comment).
         //
-        // IMPORTANT: reading CameraFollow.Instance.transform here instead of
-        // Camera.main — this project loads ConnectScene, LobbyScene and GameplayScene
-        // all ADDITIVELY and never unloads ConnectScene (see ConnectToLobbyTransition's
-        // own comment), so ConnectScene's own Main Camera is still sitting there,
-        // active, the whole time. With two GameObjects tagged MainCamera loaded at
-        // once, Camera.main's result is effectively undefined — it could resolve to
-        // either one — which is exactly why mouse-driven movement direction was
-        // unreliable ("kabhi kaam karta kabhi nahi") during normal play: it depended
-        // on whichever camera Camera.main happened to pick that moment, not
-        // necessarily the actual mouse-orbiting gameplay camera. CameraFollow.Instance
-        // is the same singleton PlayerMovement already trusts for exactly this reason
-        // (see its own "reliably across additive scene loads" comment) — using it here
-        // too removes the ambiguity instead of relying on a lucky Camera.main pick.
+        // Use the active CameraFollow, which reacquires the local player after each
+        // camera handoff or migration. Camera.main is ambiguous during additive loads.
         float cameraYaw = 0f;
         if (CameraFollow.Instance != null)
         {
@@ -699,17 +688,15 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
         // a normal replicated [Networked] property — readable by clients too, only
         // writable by the Host), so this doesn't depend on this particular peer
         // having state authority.
-        if (NetworkGameManager.Instance != null && NetworkGameManager.Instance.IsReady)
-        {
-            PendingResumePhase = NetworkGameManager.Instance.CurrentPhase;
-            Debug.Log($"[NetworkBootstrap] Captured CurrentPhase={PendingResumePhase} before migration, to resume after.");
-        }
+        var manager = NetworkGameManager.Instance;
+        PendingResumePhase = manager != null && manager.IsReady && manager.Object != null && manager.Object.IsValid
+            ? manager.CurrentPhase : (NetworkGameManager.GamePhase?)null;
 
-        // See MigrationResumedPastLobby's own comment — captured from the SAME
-        // snapshot as PendingResumePhase above (not "was the most recent connection
-        // a migration" in general), so it stays correct no matter how much later the
-        // match actually leaves Lobby for real.
-        MigrationResumedPastLobby = PendingResumePhase.HasValue && PendingResumePhase.Value != NetworkGameManager.GamePhase.Lobby;
+        // If the runner was invalidated before we could read the phase, the actual
+        // gameplay scene or a Fusion wrapper is the fallback. Capture it before shutdown.
+        MigrationResumedPastLobby = PendingResumePhase.HasValue
+            ? PendingResumePhase.Value != NetworkGameManager.GamePhase.Lobby
+            : SceneManager.GetSceneByName("GameplayScene").isLoaded || GameObject.Find("[GameplayScene]") != null;
 
         // Same idea, for role assignments — see PendingResumeRoles' own comment for
         // why the NetworkDictionary change on ServerRoles alone wasn't sufficient.
@@ -730,23 +717,8 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
 
         CreateRunner($"Migrated_{hostMigrationToken.GameMode}_{_sessionName}");
 
-        // IMPORTANT: migration can happen at ANY point — ConnectScene + LobbyScene both
-        // additively loaded (still in the Lobby), or ConnectScene + GameplayScene (match
-        // in progress). An earlier version of this walked SceneManager's CURRENTLY LOADED
-        // scenes (SceneManager.GetSceneAt(i)) to rebuild the list — that looked right, but
-        // broke in TWO ways once actually tested:
-        //   1) After a migration, Fusion can leave its own auto-generated per-runner scene
-        //      as the only thing "loaded" (its buildIndex is -1 — it's not a real Build
-        //      Settings scene). Feeding -1 into SceneRef.FromIndex() is exactly what threw
-        //      "ArgumentOutOfRangeException: index" the moment a SECOND migration tried to
-        //      walk the (by then already-garbage) loaded-scene list.
-        //   2) It made scene preservation depend on whatever happened to still be loaded at
-        //      that exact moment, instead of on what SHOULD be loaded for the game state.
-        // Fix: never introspect the runtime scene list here. Resolve ConnectScene/
-        // LobbyScene/GameplayScene's Build Settings indices directly BY PATH (works
-        // regardless of what's currently loaded or already collapsed), and decide whether
-        // Lobby/Gameplay belong in the reconstructed session by checking THOSE SPECIFIC
-        // scenes by name — never a blind index-based walk.
+        // Connect always contains the lobby. Resolve only real Build Settings scenes by
+        // path; Fusion's runtime/merged scenes have no valid build index.
         var sceneInfo = new NetworkSceneInfo();
 
         int connectBuildIndex = SceneUtility.GetBuildIndexByScenePath("Assets/Scenes/ConnectScene.unity");
@@ -759,76 +731,9 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
             Debug.LogWarning("[NetworkBootstrap] ConnectScene not found in Build Settings — migration scene setup will be incomplete.");
         }
 
-        // CONFIRMED LIVE (bug found on the SECOND Host Migration specifically): checking
-        // ONLY `SceneManager.GetSceneByName(name).isLoaded` here misses the case where
-        // that scene's content survived the FIRST migration merged into a "[SceneName]"
-        // wrapper GameObject instead of as a separately-named real Scene (this is the
-        // exact same merged-scene shape CameraFollow.BelongsToAnyLoadedInstance and
-        // ConnectToLobbyTransition already know to check for — see their comments). After
-        // migration #1, GameplayScene's content lives ONLY as a "[GameplayScene]" wrapper
-        // inside the runner's own merged scene — there is no separately-named "GameplayScene"
-        // Scene left to find. So on migration #2, this check silently read false, GameplayScene's
-        // sceneRef never made it into sceneInfo, and the whole scene — camera included —
-        // simply vanished from the reconstructed session instead of carrying over. Checking
-        // for the wrapper too (same dual check used everywhere else in this codebase) fixes
-        // it for every migration after the first, not just the second.
-        // CONFIRMED LIVE BUG this replaced: checking "is LobbyScene (real or wrapper)
-        // currently loaded" to decide whether to carry it into THIS migration was
-        // wrong in a way that only shows up once a match is well underway. A single
-        // pre-existing race — disconnecting the Host in the narrow window while
-        // LobbyToGameplayTransition's own unload coroutine hadn't finished yet — can
-        // leave a genuinely separate "LobbyScene" Scene (or, after that first
-        // migration, a merged "[LobbyScene]" wrapper) loaded alongside GameplayScene.
-        // The old check above would then see it "still loaded" and re-include it in
-        // sceneInfo — and because that same leftover survives INTO the new migrated
-        // session too, EVERY SUBSEQUENT migration re-included it again, forever. Its
-        // own Lobby Canvas (Start Game button and all) never got hidden by anything —
-        // CameraFollow.DeactivateIfStale() only ever hid its CAMERA, nothing hid its
-        // UI — so the player visibly saw the Lobby screen render on top of/instead of
-        // Gameplay after every migration from then on. That's what "host disconnect
-        // during gameplay -> goes back to Lobby scene" actually was, separate from
-        // (and surviving) both the CurrentPhase-reset fix and the duplicate-
-        // GameplayScene-load fix above.
-        //
-        // MigrationResumedPastLobby (captured earlier in this same method, from the
-        // same snapshot as PendingResumePhase, before Shutdown) is the authoritative
-        // signal instead: if the match had already left Lobby, Lobby content must
-        // NEVER be carried into this or any future migration again — and any
-        // leftover real Scene/wrapper found anyway is a bug to clean up, not content
-        // to preserve.
-        bool lobbyLoaded = false;
-        if (!MigrationResumedPastLobby)
-        {
-            lobbyLoaded = SceneManager.GetSceneByName("LobbyScene").isLoaded || GameObject.Find("[LobbyScene]") != null;
-        }
-        else
-        {
-            var staleLobbyScene = SceneManager.GetSceneByName("LobbyScene");
-            if (staleLobbyScene.IsValid() && staleLobbyScene.isLoaded)
-            {
-                SceneManager.UnloadSceneAsync(staleLobbyScene);
-                Debug.LogWarning("[NetworkBootstrap] Match already past Lobby — unloading a stale leftover LobbyScene instead of carrying it into this migration.");
-            }
-
-            var staleLobbyWrapper = GameObject.Find("[LobbyScene]");
-            if (staleLobbyWrapper != null)
-            {
-                Destroy(staleLobbyWrapper);
-                Debug.LogWarning("[NetworkBootstrap] Match already past Lobby — destroying a stale leftover [LobbyScene] wrapper instead of carrying it into this migration.");
-            }
-        }
-
-        if (lobbyLoaded)
-        {
-            int lobbyBuildIndex = SceneUtility.GetBuildIndexByScenePath("Assets/Scenes/LobbyScene.unity");
-            if (lobbyBuildIndex >= 0)
-            {
-                sceneInfo.AddSceneRef(SceneRef.FromIndex(lobbyBuildIndex), LoadSceneMode.Additive);
-            }
-        }
-
-        bool gameplayLoaded = SceneManager.GetSceneByName("GameplayScene").isLoaded || GameObject.Find("[GameplayScene]") != null;
-        if (gameplayLoaded)
+        // The phase snapshot, not a leftover scene after shutdown, determines what
+        // belongs in the reconstructed session, including a second consecutive migration.
+        if (MigrationResumedPastLobby)
         {
             int gameplayBuildIndex = SceneUtility.GetBuildIndexByScenePath("Assets/Scenes/GameplayScene.unity");
             if (gameplayBuildIndex >= 0)
@@ -856,39 +761,8 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
             return;
         }
 
-        // Same reasoning as ConnectToLobbyTransition/LobbyToGameplayTransition's own
-        // SetActiveScene calls (see their comments) — a scene only being loaded
-        // ADDITIVELY doesn't make it "active", and RenderSettings/new-object
-        // placement follow whichever scene IS active. Reported live: after a Host
-        // Migration, the active scene can end up being wrong instead of GameplayScene.
-        // Runs on EVERY peer (Host and Client alike) — unlike the ghost-cleanup/
-        // re-registration block below, this is purely a local rendering/scene
-        // concern, not something requiring state authority.
-        //
-        // TWO EARLIER ATTEMPTS AT THIS FIX WERE BOTH WRONG, BOTH CONFIRMED LIVE:
-        //  1) Falling back to LobbyScene whenever "GameplayScene" isn't a separately-
-        //     named loaded Scene made things WORSE — active scene ended up as the
-        //     STALE, leftover LobbyScene (see CameraFollow.DeactivateIfStale for how
-        //     that leftover scene ends up loaded) instead of the runner's own scene,
-        //     which is where GameplayScene's real content actually lives once merged
-        //     into it (no separately-named "GameplayScene" Scene survives that merge).
-        //  2) Gating "prefer the runner's own scene" on
-        //     `NetworkGameManager.Instance.CurrentPhase != Lobby`, checked immediately
-        //     right here, ALSO still picked LobbyScene — even switching to checking for
-        //     GameplayScene's PRESENCE directly (real scene OR merged "[GameplayScene]"
-        //     wrapper) instead of gm.CurrentPhase didn't help, because checking for
-        //     EITHER signal immediately after `await _runner.StartGame(...)` is too
-        //     early: exactly like `_spawnedPlayers` being empty at this same point
-        //     (see ReRegisterPlayerObjectsDelayed below, discovered for the exact same
-        //     underlying reason) — the migration's scene content, including the
-        //     "[GameplayScene]" wrapper GameObject itself, is not necessarily fully
-        //     instantiated yet the instant StartGame()'s Task resolves. A live test
-        //     confirmed zero "re-set as the active scene" log lines ever fired.
-        // Fix: apply the SAME delayed-retry pattern already proven for that other
-        // timing race — check a few times over a couple of seconds instead of once,
-        // so whichever attempt lands after the scene content actually exists is
-        // enough. Runs for every peer, not just the Host, since this is unrelated to
-        // player-object state authority.
+        // Fusion's wrappers may appear after StartGame completes. Retry choosing the
+        // active content scene on each peer instead of trusting the runner's own scene.
         StartCoroutine(FixActiveSceneDelayed());
 
         // OnHostMigrationResume above restores EVERY player object from the old
@@ -1002,7 +876,7 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
             if (_runner == null) yield break; // another migration/shutdown took over
 
             var gameplayScene = SceneManager.GetSceneByName("GameplayScene");
-            var lobbyScene = SceneManager.GetSceneByName("LobbyScene");
+            var connectScene = SceneManager.GetSceneByName("ConnectScene");
             var gameplayWrapper = GameObject.Find("[GameplayScene]");
 
             Scene desiredActiveScene = default;
@@ -1012,26 +886,13 @@ public class NetworkBootstrap : MonoBehaviour, INetworkRunnerCallbacks
             }
             else if (gameplayWrapper != null)
             {
-                // GameplayScene's content has been merged into some real, named Scene
-                // (no separately-named "GameplayScene" Scene survives that merge) —
-                // take THAT scene from the wrapper GameObject itself, never LobbyScene
-                // even if a stale copy of that happens to still be loaded.
-                //
-                // CONFIRMED LIVE this needed a second correction: using
-                // `_runner.gameObject.scene` here throws
-                // `ArgumentException: ... the internal DontDestroyOnLoad scene cannot
-                // be set active` — Fusion's NetworkRunner calls DontDestroyOnLoad on
-                // itself internally, so the runner's OWN GameObject lives in Unity's
-                // special DontDestroyOnLoad scene, not the real named merged scene
-                // that the migrated content (including this very wrapper) actually
-                // lives in. Reading `.scene` off the wrapper instead sidesteps that
-                // entirely — the wrapper is provably in the right scene since it IS
-                // the GameplayScene content itself.
                 desiredActiveScene = gameplayWrapper.scene;
             }
-            else if (lobbyScene.IsValid() && lobbyScene.isLoaded)
+            else if (!MigrationResumedPastLobby)
             {
-                desiredActiveScene = lobbyScene;
+                var connectWrapper = GameObject.Find("[ConnectScene]");
+                desiredActiveScene = connectScene.IsValid() && connectScene.isLoaded
+                    ? connectScene : connectWrapper != null ? connectWrapper.scene : default;
             }
 
             if (desiredActiveScene.IsValid() && desiredActiveScene.isLoaded && SceneManager.GetActiveScene() != desiredActiveScene)

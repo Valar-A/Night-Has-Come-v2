@@ -1,4 +1,4 @@
-using Fusion;
+﻿using Fusion;
 using Fusion.Addons.SimpleKCC;
 using UnityEngine;
 
@@ -94,8 +94,8 @@ public class PlayerMovement : NetworkBehaviour
 
         // NOTE: camera targeting used to be assigned FROM HERE (the player finding
         // CameraFollow.Instance once, at spawn time). That broke the moment
-        // GameplayScene loaded: LobbyToGameplayTransition unloads LobbyScene (and its
-        // camera) once GameplayScene's own camera is up, so a brand new CameraFollow
+        // GameplayScene loaded: LobbyToGameplayTransition hides the lobby panels and ConnectScene's
+        // lobby camera once GameplayScene's own camera is up, so a brand new CameraFollow
         // instance takes over — but this Spawned() coroutine had already run and
         // completed long before that, back when only the Lobby camera existed, so the
         // new Gameplay camera's target was simply never set. CameraFollow now finds

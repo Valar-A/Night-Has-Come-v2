@@ -3,23 +3,11 @@ using Fusion;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Attach this to the SAME persistent object as ConnectToLobbyTransition
-// (e.g. the UIManager in your Connect scene) — NOT to something inside
-// LobbyScene itself, since we're about to unload that scene and don't want
-// this script's own GameObject getting destroyed mid-transition.
-//
-// Watches for CurrentPhase leaving Lobby (i.e. Start Game was pressed and
-// BeginMatch() ran), then loads GameplayScene additively and unloads
-// LobbyScene. NetworkGameManager itself doesn't need any changes — it
-// already advances RoleAssign -> Day -> Sunset -> Night ->
-// Discussion -> Voting -> Day automatically via its own timers.
+// Transitions the local scene presentation after the authoritative lobby phase ends.
+[RequireComponent(typeof(ConnectToLobbyTransition))]
 public class LobbyToGameplayTransition : MonoBehaviour
 {
-    [Tooltip("Exact name of your Gameplay scene, as it appears in Build Settings.")]
     [SerializeField] private string gameplaySceneName = "GameplayScene";
-
-    [Tooltip("Exact name of your Lobby scene — this gets unloaded once Gameplay is up.")]
-    [SerializeField] private string lobbySceneNameToUnload = "LobbyScene";
 
     private bool _triggered;
 
@@ -42,87 +30,25 @@ public class LobbyToGameplayTransition : MonoBehaviour
         // networked property.
         if (gm.Object == null || !gm.Object.IsValid) return;
 
-        if (gm.CurrentPhase != NetworkGameManager.GamePhase.Lobby)
-        {
-            _triggered = true;
-
-            // CONFIRMED LIVE BUG this guards against: this script's own GameObject
-            // lives in ConnectScene, which is NOT DontDestroyOnLoad-protected — every
-            // Host Migration reloads ConnectScene fresh (see NetworkBootstrap.
-            // OnHostMigration's sceneInfo), so a brand new instance of this script
-            // shows up with _triggered reset to false every single migration too.
-            // Now that CurrentPhase correctly survives a migration instead of
-            // resetting to Lobby (see NetworkGameManager.Spawned()), that fresh
-            // instance's very first Update() sees CurrentPhase already past Lobby and
-            // — with no way to tell the difference — treated that exactly like a
-            // genuine "Start Game was just pressed" transition, loading a SECOND,
-            // brand new, un-migrated copy of GameplayScene right on top of the one
-            // the migration's own sceneInfo already restored. See
-            // NetworkBootstrap.MigrationResumedPastLobby's own comment for the full
-            // chain of what that duplicate broke (fought the correctly-migrated
-            // NetworkGameManager for the Instance singleton and reset CurrentPhase
-            // back to Lobby all over again).
-            //
-            // CONFIRMED LIVE BUG, second iteration: this used to check a simple
-            // "was the most recent connection a migration" bool that never got reset
-            // until the NEXT fresh connection. That silently broke the "Host
-            // disconnects WHILE STILL IN THE LOBBY" case — CurrentPhase correctly
-            // stayed Lobby right after that migration (so this block correctly didn't
-            // fire yet), but the bool stayed stuck true with nothing left to clear it
-            // (no new connection happens just because the game continues in the same
-            // migrated session). When the new Host genuinely clicked "Start Game"
-            // afterwards, CurrentPhase finally left Lobby for real — but this still
-            // read that same stale true value and wrongly skipped the transition,
-            // which is why the Lobby UI (Start Game button, code, player count) never
-            // went away even though the match had genuinely started.
-            // MigrationResumedPastLobby fixes this by reflecting whether THIS
-            // specific migration resumed past Lobby or not, decided once at the
-            // moment of that migration and never touched again until the next one —
-            // so a later genuine Start Game press is never mistaken for a migration
-            // resume, no matter how much later it happens.
-            if (NetworkBootstrap.MigrationResumedPastLobby)
-            {
-                Debug.Log("[LobbyToGameplayTransition] CurrentPhase is past Lobby because of a Host Migration resume, not a fresh Start Game — skipping the load/unload transition (GameplayScene is already being restored by the migration itself).");
-                return;
-            }
-
-            StartCoroutine(TransitionToGameplay());
-        }
+        if (gm.CurrentPhase == NetworkGameManager.GamePhase.Lobby && !NetworkBootstrap.MigrationResumedPastLobby) return;
+        _triggered = true;
+        StartCoroutine(TransitionToGameplay(NetworkBootstrap.MigrationResumedPastLobby, gm.Runner));
     }
 
-    private IEnumerator TransitionToGameplay()
+    private IEnumerator TransitionToGameplay(bool restoredByMigration, NetworkRunner runner)
     {
-        // CONFIRMED LIVE BUG this replaced: this used to `yield break` HERE the
-        // instant GameplayScene was found "already present" for ANY reason — which
-        // skipped EVERYTHING below it too, including the SetActiveScene switch and,
-        // critically, unloading LobbyScene (i.e. hiding its Start Game button/code/
-        // player-count UI). Update() above already guarantees this coroutine is only
-        // ever started for a genuine, non-migration "Start Game was just pressed"
-        // transition — a real migration resume returns out of Update() before ever
-        // calling this coroutine at all (see the MigrationResumedPastLobby check
-        // there). So by the time execution reaches here, GameplayScene being
-        // "already loaded" is NEVER a legitimate reason to skip hiding the Lobby.
-        // Live-caught cause: simply having GameplayScene open ADDITIVELY in the
-        // EDITOR (e.g. mid-edit on its UI, forgetting to close it) before pressing
-        // Play carries that leftover scene straight into Play Mode — this check then
-        // misread it as "gameplay already transitioned" and silently bailed out of
-        // the whole coroutine, which is exactly why "game start hoti hai lekin lobby
-        // ki UI hide nahi hoti" happened on a completely normal, non-migration Start
-        // Game press, with no error or duplicate anything to make the cause obvious.
-        // Only the actual LOAD call below is genuinely redundant when this is true —
-        // the active-scene switch and Lobby unload/hide must still always happen.
-        bool gameplayAlreadyPresent = SceneManager.GetSceneByName(gameplaySceneName).isLoaded
-            || GameObject.Find("[" + gameplaySceneName + "]") != null;
-
-        if (gameplayAlreadyPresent)
+        if (restoredByMigration)
         {
-            Debug.Log($"[LobbyToGameplayTransition] {gameplaySceneName} already present — skipping the (redundant) load, but still switching active scene and unloading {lobbySceneNameToUnload}.");
+            // Fusion restores the gameplay scene for a migration that resumed past Lobby.
+            // It may appear a few frames after the resumed phase; don't load a duplicate.
+            while (runner != null && runner.IsRunning && !ResolveGameplayScene().IsValid())
+                yield return null;
+            if (runner == null || !runner.IsRunning) yield break;
         }
-        else
+        else if (!ResolveGameplayScene().IsValid())
         {
-            var loadOp = SceneManager.LoadSceneAsync(gameplaySceneName, LoadSceneMode.Additive);
-            yield return loadOp;
-            Debug.Log($"[LobbyToGameplayTransition] {gameplaySceneName} loaded additively.");
+            // A migration that resumed IN the lobby can reach this path later via Start Game.
+            yield return SceneManager.LoadSceneAsync(gameplaySceneName, LoadSceneMode.Additive);
         }
 
         // ===================================================================
@@ -162,7 +88,6 @@ public class LobbyToGameplayTransition : MonoBehaviour
         // players. RenderSettings (skybox, ambient, fog) stay with the GameplayScene
         // asset itself rather than its GameObjects, so the SetActiveScene call below
         // still applies the right lighting even though the scene is left empty.
-        NetworkRunner runner = NetworkGameManager.Instance != null ? NetworkGameManager.Instance.Runner : null;
         if (runner != null)
         {
             Scene simulationScene = runner.SimulationUnityScene;
@@ -184,44 +109,16 @@ public class LobbyToGameplayTransition : MonoBehaviour
             Debug.LogError("[LobbyToGameplayTransition] No NetworkRunner available — GameplayScene's colliders will stay in the default physics scene and players will fall through the level.");
         }
 
-        // Same reasoning as ConnectToLobbyTransition's SetActiveScene call — GameplayScene
-        // was only loaded ADDITIVELY, so without this the active scene stays LobbyScene (or
-        // whatever it already was) and GameplayScene's own skybox/lighting never takes over.
-        // Set BEFORE unloading LobbyScene below so there's never a gap with no active scene.
-        //
-        // CONFIRMED LIVE BUG this replaced: `SceneManager.GetSceneByName(gameplaySceneName)`
-        // only ever finds a genuinely SEPARATE Scene — live testing showed Fusion's own
-        // NetworkSceneManagerDefault (assigned as the runner's SceneManager) merges
-        // GameplayScene's content into a "[GameplayScene]" wrapper GameObject inside the
-        // runner's own scene EVERY time it's loaded while a NetworkRunner with that scene
-        // manager is active — not just after a Host Migration, as this code originally
-        // assumed (see the identical pattern already handled in NetworkBootstrap's own
-        // FixActiveSceneDelayed/lobbyLoaded checks and ConnectToLobbyTransition's
-        // DisableConnectSceneCamera). That meant `gameplayScene.IsValid()` was false on a
-        // completely normal, first-time Start Game press too, so this block silently never
-        // ran and the active scene stayed ConnectScene the whole match. Fall back to the
-        // wrapper's own `.scene` (the real, named scene it actually lives in) the same way
-        // the rest of the codebase already does.
-        var gameplayScene = SceneManager.GetSceneByName(gameplaySceneName);
-        Scene desiredActiveScene = new Scene();
-        if (gameplayScene.IsValid() && gameplayScene.isLoaded)
+        // Even if gameplay was already present, complete the camera/UI handoff.
+        var desiredActiveScene = ResolveGameplayScene();
+        if (!desiredActiveScene.IsValid())
         {
-            desiredActiveScene = gameplayScene;
-        }
-        else
-        {
-            GameObject gameplayWrapper = GameObject.Find("[" + gameplaySceneName + "]");
-            if (gameplayWrapper != null)
-            {
-                desiredActiveScene = gameplayWrapper.scene;
-            }
+            Debug.LogError("[LobbyToGameplayTransition] Gameplay content is unavailable; keeping the lobby floor.");
+            yield break;
         }
 
-        if (desiredActiveScene.IsValid() && desiredActiveScene.isLoaded)
-        {
-            SceneManager.SetActiveScene(desiredActiveScene);
-            Debug.Log($"[LobbyToGameplayTransition] '{desiredActiveScene.name}' set as the active scene (for skybox/lighting).");
-        }
+        SceneManager.SetActiveScene(desiredActiveScene);
+        GetComponent<ConnectToLobbyTransition>().FinishGameplayHandoff();
 
         // Bring the discussion room up NOW, in this same transition, instead of
         // loading it each time Discussion starts.
@@ -241,77 +138,16 @@ public class LobbyToGameplayTransition : MonoBehaviour
         // GameplayScene and the school's skybox/lighting are the ones that apply.
         yield return DiscussionRoom.LoadAndPlace(runner);
 
-        // Now — and ONLY now — kill ConnectScene's leftover flat "Plane" test floor.
-        //
-        // It is a 21.7m square sitting at y = 0.21, centred on the world origin, and
-        // because ConnectScene is deliberately never unloaded (NetworkRunner and
-        // NetworkGameManager live there for the whole match) it otherwise stays active
-        // for the entire game — hovering 0.21m above the school's real Ground floor
-        // and covering everything within ~11m of the origin, which is both the spawn
-        // area and the south-west corner of the building. Players ended up standing on
-        // a stray slab instead of the actual level, and walking off its edge is what
-        // dropped them onto the lawn in the first place.
-        //
-        // The TIMING matters more than the removal. Doing this in
-        // ConnectToLobbyTransition (where it was first tried) pulled the floor out from
-        // under players while it was still the only thing holding them up, and they
-        // fell out of the world permanently — caught live at y = -63,000 and still
-        // accelerating. By this line GameplayScene is loaded and active, so there is
-        // real geometry underneath: the Ground floor slab at y = 0 inside the building
-        // footprint, and the lawn at y = -0.30 outside it. Worst case a player drops
-        // half a metre onto solid ground.
-        var connectScene = SceneManager.GetSceneByName("ConnectScene");
-        GameObject strayFloor = null;
-        if (connectScene.IsValid() && connectScene.isLoaded)
-        {
-            foreach (var root in connectScene.GetRootGameObjects())
-            {
-                if (root.name == "Plane") { strayFloor = root; break; }
-            }
-        }
-        if (strayFloor == null)
-        {
-            // Post-migration / Fusion-merged case: ConnectScene's content lives under a
-            // "[ConnectScene]" wrapper instead of in a scene of its own.
-            var connectWrapper = GameObject.Find("[ConnectScene]");
-            if (connectWrapper != null)
-            {
-                var planeTransform = connectWrapper.transform.Find("Plane");
-                if (planeTransform != null) strayFloor = planeTransform.gameObject;
-            }
-        }
-        if (strayFloor != null && strayFloor.activeSelf)
-        {
-            strayFloor.SetActive(false);
-            Debug.Log("[LobbyToGameplayTransition] Disabled ConnectScene's leftover 'Plane' test floor — GameplayScene's real ground is now under the players.");
-        }
+    }
 
-        var lobbyScene = SceneManager.GetSceneByName(lobbySceneNameToUnload);
-        if (lobbyScene.IsValid() && lobbyScene.isLoaded)
-        {
-            var unloadOp = SceneManager.UnloadSceneAsync(lobbyScene);
-            yield return unloadOp;
-            Debug.Log($"[LobbyToGameplayTransition] {lobbySceneNameToUnload} unloaded.");
-        }
-        else
-        {
-            // POST HOST-MIGRATION CASE — confirmed live: after a Host Migration, Fusion
-            // doesn't keep ConnectScene/LobbyScene as separate loadable Unity Scenes
-            // anymore. It merges everything into ONE physical scene (named after the
-            // new runner) and wraps each original scene's content in a root GameObject
-            // literally named "[LobbyScene]" / "[ConnectScene]" instead. SceneManager.
-            // GetSceneByName("LobbyScene") can never find that (it's not a real Scene),
-            // so the block above silently did nothing — LobbyScene's Canvas/UI just sat
-            // there forever on top of Gameplay. This exact symptom is why "gameplay
-            // scene load hota hai lekin lobby ki UI hide nahi hoti" only ever showed up
-            // AFTER a migration, never on a normal (no-migration) Start Game press.
-            // Fall back to finding and destroying that wrapper GameObject directly.
-            var wrapper = GameObject.Find("[" + lobbySceneNameToUnload + "]");
-            if (wrapper != null)
-            {
-                Destroy(wrapper);
-                Debug.Log($"[LobbyToGameplayTransition] Post-migration case: destroyed the merged-scene wrapper for {lobbySceneNameToUnload} instead of unloading a scene.");
-            }
-        }
+    private Scene ResolveGameplayScene()
+    {
+        var scene = SceneManager.GetSceneByName(gameplaySceneName);
+        if (scene.IsValid() && scene.isLoaded) return scene;
+
+        // Fusion can merge gameplay under a wrapper. Its scene is the actual content
+        // scene, unlike the runner object's special DontDestroyOnLoad scene.
+        var wrapper = GameObject.Find("[" + gameplaySceneName + "]");
+        return wrapper != null ? wrapper.scene : default;
     }
 }
