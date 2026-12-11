@@ -13,14 +13,16 @@ internal sealed class FigmaMenu : MonoBehaviour
     private LobbyBrowserManager _browser;
     private TMP_Text _status;
     private string _screen;
-    private int _players = 10, _mafia = 2;
-    private bool _public = true;
-    private FigmaBrowseMenuStyle _browseMenu;
-    private FigmaMenuPageMotion _mainMotion, _lobbyMotion;
-    private FigmaCreateMenuStyle _createMenu;
-    private FigmaJoinMenuStyle _joinMenu;
-    private Canvas _menuCanvas;
-    private bool _originalSorting, _switchingPage;
+    private FigmaMainMenu _main;
+    private FigmaLobbyMenu _lobby;
+    private FigmaJoinLobby _join;
+    private FigmaCreateLobby _create;
+    private FigmaBrowseLobbies _browse;
+    private RawImage _liveClassroom;
+    private RawImage _classroomVideo;
+    private bool _transitioning, _videoBound;
+    private Canvas _canvas;
+    private bool _previousSorting;
 
     private static readonly string[] Screens = { "Main", "Lobby", "Tutorial", "Join", "Create", "Browse" };
     private readonly System.Collections.Generic.Dictionary<string, TMP_Text> _statuses = new();
@@ -34,37 +36,37 @@ internal sealed class FigmaMenu : MonoBehaviour
     private void Start()
     {
         _network = NetworkBootstrap.Instance;
-        if (_network != null) _network.MenuResult += ReportNetworkResult;
+        if (_network != null) _network.MenuResult += Report;
         _browser = FindFirstObjectByType<LobbyBrowserManager>(FindObjectsInactive.Include);
         if (_browser != null)
         {
             _browser.MenuSessions += DisplaySessions;
-            _browser.MenuFailure += ReportBrowseFailure;
+            _browser.MenuFailure += Report;
         }
         _frame = (RectTransform)transform.Find("Design Frame");
-        _menuCanvas = GetComponent<Canvas>();
-        if (_menuCanvas != null)
+        _classroomVideo = transform.Find("Classroom Video").GetComponent<RawImage>();
+        _canvas = GetComponent<Canvas>();
+        if (_canvas != null)
         {
-            _originalSorting = _menuCanvas.overrideSorting;
-            // Keep the active Figma menu above the sibling legacy connect panel.
-            _menuCanvas.overrideSorting = true;
+            _previousSorting = _canvas.overrideSorting;
+            _canvas.overrideSorting = true;
         }
-        MenuClassroomVideo.BindSurface(transform.Find("Classroom Video").GetComponent<RawImage>(), false);
-        var mainStyle = FigmaMainMenuStyle.Attach((RectTransform)_frame.Find("Main"));
-        _mainMotion = mainStyle.Motion;
-        _lobbyMotion = FigmaLobbyMenuStyle.Configure((RectTransform)_frame.Find("Lobby"), mainStyle);
-        _createMenu = new FigmaCreateMenuStyle((RectTransform)_frame.Find("Create"), mainStyle);
-        _joinMenu = FigmaJoinMenuStyle.Attach((RectTransform)_frame.Find("Join"), mainStyle);
-        var browse = (RectTransform)_frame.Find("Browse");
-        _browseMenu = browse.gameObject.AddComponent<FigmaBrowseMenuStyle>();
-        _browseMenu.Configure(browse, mainStyle, _joinMenu.CodeFont, () => StartBrowsing(), JoinFromBrowse);
-        RefreshCreate();
+        // The ported screens live in the scene hierarchy (built by Night Has Come > Build Menu Hierarchy).
+        // Prepare only builds them at runtime if the scene has not been baked yet.
+        _main = FigmaMainMenu.Prepare((RectTransform)_frame.Find("Main"), gameObject);
+        _main.Init(Exit);
+        _liveClassroom = _main.Background;
+        _lobby = FigmaLobbyMenu.Prepare((RectTransform)_frame.Find("Lobby"));
+        _join = FigmaJoinLobby.Prepare((RectTransform)_frame.Find("Join"));
+        _join.Init();
+        _create = FigmaCreateLobby.Prepare((RectTransform)_frame.Find("Create"));
+        _create.Init(Host);
+        _browse = FigmaBrowseLobbies.Prepare((RectTransform)_frame.Find("Browse"));
+        _browse.Init(JoinListed, Refresh);
         foreach (string screen in Screens)
         {
             _page = (RectTransform)_frame.Find(screen);
             _statuses[screen] = _page.Find("Status").GetComponent<TMP_Text>();
-            if (_page.Find("Frosted Glass") is RectTransform glass)
-                MenuClassroomVideo.BindSurface(glass.GetComponent<RawImage>(), true);
             BindScreen(screen);
             _page.gameObject.SetActive(false);
         }
@@ -81,22 +83,27 @@ internal sealed class FigmaMenu : MonoBehaviour
             Destroy(gameObject);
             return;
         }
-        if (_switchingPage || _screen == null || _screen == "Main") return;
-        bool escape = Keyboard.current?.escapeKey.wasPressedThisFrame == true || Input.GetKeyDown(KeyCode.Escape);
-        bool controllerBack = Gamepad.current?.buttonEast.wasPressedThisFrame == true;
-        if (escape || controllerBack) GoBack();
+        if (_transitioning) return;
+        bool back = Keyboard.current?.escapeKey.wasPressedThisFrame == true
+            || Gamepad.current?.buttonEast.wasPressedThisFrame == true
+            || Input.GetKeyDown(KeyCode.Escape);
+        if (!back) return;
+        if (_screen == "Main")
+        {
+            if (_main.DialogOpen) _main.CloseDialog();
+            return;
+        }
+        Show(_screen == "Lobby" || _screen == "Tutorial" ? "Main" : "Lobby");
     }
-
-    private void GoBack() => Show(_screen == "Lobby" || _screen == "Tutorial" ? "Main" : "Lobby");
 
     private void OnDestroy()
     {
-        if (_menuCanvas != null) _menuCanvas.overrideSorting = _originalSorting;
-        if (_network != null) _network.MenuResult -= ReportNetworkResult;
+        if (_canvas != null) _canvas.overrideSorting = _previousSorting;
+        if (_network != null) _network.MenuResult -= Report;
         if (_browser != null)
         {
             _browser.MenuSessions -= DisplaySessions;
-            _browser.MenuFailure -= ReportBrowseFailure;
+            _browser.MenuFailure -= Report;
         }
     }
 
@@ -104,59 +111,34 @@ internal sealed class FigmaMenu : MonoBehaviour
     {
         if (_screen == "Join")
         {
-            _joinMenu.ShowFeedback(message, error: message != "Joining lobby…");
-            return;
+            bool pending = message == "Joining lobby…";
+            if (message == "Connection failed: GameNotFound")
+                message = "Lobby not found. Check the code and try again.";
+            _join.Feedback(message, error: !pending && !string.IsNullOrEmpty(message), pending: pending);
         }
-        if (_status != null) _status.text = message;
-    }
-
-    private void ReportNetworkResult(string message)
-    {
-        if (_screen == "Browse")
+        else if (_screen == "Create") _create.Feedback(message);
+        else if (_screen == "Browse")
         {
-            ReportBrowseFailure(message);
-            return;
+            if (message.StartsWith("Could not load")) _browse.Failure(message);
+            else _browse.Message(message);
         }
-        if (_screen == "Join" && message == "Connection failed: GameNotFound")
-            message = "Lobby not found. Check the code and try again.";
-        Report(message);
+        else if (_status != null) _status.text = message;
     }
 
     private void Show(string screen)
     {
-        if (_switchingPage) return;
-        var outgoing = PageMotion(_screen);
-        var incoming = PageMotion(screen);
-        if (outgoing != null || incoming != null)
-        {
-            StartCoroutine(TransitionPage(screen, outgoing, incoming));
-            return;
-        }
-        ShowImmediate(screen);
+        if (_transitioning) return;
+        if (screen == "Main" || _screen == "Main") StartCoroutine(MainTransition(screen));
+        else ShowImmediate(screen);
     }
 
-    private FigmaMenuPageMotion PageMotion(string screen) => screen switch
+    private IEnumerator MainTransition(string screen)
     {
-        "Main" => _mainMotion,
-        "Lobby" => _lobbyMotion,
-        "Create" => _createMenu.Motion,
-        "Join" => _joinMenu.Motion,
-        "Browse" => _browseMenu.Motion,
-        _ => null
-    };
-
-    private IEnumerator TransitionPage(string screen, FigmaMenuPageMotion outgoing, FigmaMenuPageMotion incoming)
-    {
-        _switchingPage = true;
-        if (outgoing != null) yield return outgoing.Exit();
-        incoming?.PrepareEntrance();
+        _transitioning = true;
+        if (_screen == "Main") yield return _main.Leave();
         ShowImmediate(screen);
-        if (incoming != null)
-        {
-            yield return incoming.Enter();
-            FocusFirstControl();
-        }
-        _switchingPage = false;
+        if (screen == "Main") yield return _main.Enter();
+        _transitioning = false;
     }
 
     private void ShowImmediate(string screen)
@@ -168,34 +150,41 @@ internal sealed class FigmaMenu : MonoBehaviour
         _status = _statuses[screen];
         _status.text = "";
         _page.gameObject.SetActive(true);
-        if (screen == "Browse") StartBrowsing(reset: true);
-        if (PageMotion(screen) == null) FocusFirstControl();
-    }
-
-    private void FocusFirstControl()
-    {
-        if (EventSystem.current == null) return;
-        foreach (var control in _page.GetComponentsInChildren<Selectable>())
+        bool live = screen != "Tutorial";
+        _liveClassroom.gameObject.SetActive(live);
+        _main.Weather.Home = screen == "Main";
+        _classroomVideo.gameObject.SetActive(!live);
+        if (screen == "Lobby") _lobby.Enter();
+        if (screen == "Join") _join.Enter();
+        if (screen == "Create") _create.Enter();
+        if (screen == "Browse") _browse.Enter();
+        if (!live)
         {
-            if (!control.IsInteractable()) continue;
-            EventSystem.current.SetSelectedGameObject(control.gameObject);
-            return;
+            if (!_videoBound)
+            {
+                MenuClassroomVideo.BindSurface(_classroomVideo, false);
+                _videoBound = true;
+            }
+            if (_page.Find("Frosted Glass") is RectTransform glass)
+                MenuClassroomVideo.BindSurface(glass.GetComponent<RawImage>(), true);
         }
-    }
-
-    private void RefreshCreate()
-    {
-        if (!FigmaCreateMenuStyle.AllowsMafia(_players, _mafia)) _mafia = 2;
-        _createMenu.Refresh(_players, _mafia, _public);
+        if (screen == "Browse")
+        {
+            if (_browser == null) _browse.Failure("Public lobbies are unavailable.");
+            else Refresh();
+        }
+        var first = screen == "Join" ? _join.Input : _page.GetComponentInChildren<Selectable>();
+        if (screen != "Main" && screen != "Lobby" && EventSystem.current != null && first != null)
+            EventSystem.current.SetSelectedGameObject(first.gameObject);
     }
 
     private void BindScreen(string screen)
     {
         void Bind(string name, Action action)
         {
-            var button = _page.Find(name).GetComponent<Button>();
+            var button = _page.Find(screen == "Main" ? "Home Frame/" + name : name).GetComponent<Button>();
             var label = (RectTransform)(button.transform.Find("Label") ?? button.transform.Find("Animated Figma label"));
-            if (PageMotion(screen) == null && label != null) FigmaLabelHover.Attach(button, label);
+            if (screen == "Tutorial" && label != null) FigmaLabelHover.Attach(button, label);
             button.onClick.AddListener(() => action());
         }
 
@@ -204,7 +193,7 @@ internal sealed class FigmaMenu : MonoBehaviour
             case "Main":
                 Bind("Play", () => Show("Lobby"));
                 Bind("Game Options", () => Show("Tutorial"));
-                Bind("Exit", Exit);
+                Bind("Exit", _main.OpenDialog);
                 break;
             case "Lobby":
                 Bind("Join Lobby", () => Show("Join"));
@@ -221,21 +210,17 @@ internal sealed class FigmaMenu : MonoBehaviour
                 Bind("Back", () => Show("Main"));
                 break;
             case "Join":
-                var input = _joinMenu.Input;
+                var input = _join.Input;
                 void Join()
                 {
-                    if (_switchingPage || _screen != "Join") return;
+                    if (_screen != "Join" || input.readOnly) return;
                     string code = input.text.Trim().ToUpperInvariant();
-                    if (!FigmaJoinMenuStyle.IsCompleteCode(code))
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(code, "^[A-Z0-9]{5}$"))
                     {
-                        _joinMenu.ShowFeedback("Enter a five-character lobby code.", error: true);
+                        Report("Enter a five-character lobby code.");
                         return;
                     }
-                    if (_network == null)
-                    {
-                        _joinMenu.ShowFeedback("Multiplayer is unavailable.", error: true);
-                        return;
-                    }
+                    if (_network == null) { Report("Multiplayer is unavailable."); return; }
                     Report("Joining lobby…");
                     _network.JoinSpecificGame(code);
                 }
@@ -244,66 +229,43 @@ internal sealed class FigmaMenu : MonoBehaviour
                 Bind("Back", () => Show("Lobby"));
                 break;
             case "Create":
-                void Change(int delta)
-                {
-                    _players = Mathf.Clamp(_players + delta, FigmaCreateMenuStyle.MinPlayers, FigmaCreateMenuStyle.MaxPlayers);
-                    RefreshCreate();
-                }
-                Bind("Fewer players", () => Change(-1));
-                Bind("More players", () => Change(1));
-                Bind("Two Mafia", () => { _mafia = 2; RefreshCreate(); });
-                Bind("Three Mafia", () => { if (FigmaCreateMenuStyle.AllowsMafia(_players, 3)) _mafia = 3; RefreshCreate(); });
-                Bind("Public", () => { _public = true; RefreshCreate(); });
-                Bind("Private", () => { _public = false; RefreshCreate(); });
-                Bind("Confirm", () =>
-                {
-                    if (!FigmaCreateMenuStyle.AllowsMafia(_players, _mafia)) return;
-                    if (_network == null) { Report("Multiplayer is unavailable."); return; }
-                    Report("Creating lobby…");
-                    _network.HostGame(_players, _mafia, _public);
-                });
-                Bind("Cancel", () => Show("Lobby"));
+                _create.Back.onClick.AddListener(() => Show("Lobby"));
                 break;
             case "Browse":
-                Bind("Back", () => Show("Lobby"));
+                _browse.Back.onClick.AddListener(() => Show("Lobby"));
                 break;
         }
     }
 
-    private void StartBrowsing(bool reset = false)
+    private void Host(int players, int mafia, bool isPublic)
     {
-        if (_screen != "Browse") return;
-        _browseMenu.BeginLoading(reset);
-        if (_browser == null) ReportBrowseFailure("Public lobbies are unavailable.");
-        else _browser.StartBrowsing();
+        if (_network == null) { Report("Multiplayer is unavailable."); return; }
+        _network.HostGame(players, mafia, isPublic);
     }
 
-    private void ReportBrowseFailure(string message)
+    private void Refresh()
     {
-        if (_screen == "Browse") _browseMenu.ShowFailure(message);
+        if (_browser == null) return;
+        _browse.Loading();
+        _browser.StartBrowsing();
     }
 
-    private void JoinFromBrowse(string code)
+    private void JoinListed(string code)
     {
-        if (_switchingPage || _screen != "Browse") return;
-        if (_network == null)
-        {
-            ReportBrowseFailure("Multiplayer is unavailable.");
-            return;
-        }
+        if (_network == null) { Report("Multiplayer is unavailable."); return; }
         _browser?.StopBrowsing();
-        _browseMenu.ShowJoining();
+        Report("Joining lobby…");
         _network.JoinSpecificGame(code);
     }
 
     private void DisplaySessions(System.Collections.Generic.IReadOnlyList<Fusion.SessionInfo> sessions)
     {
         if (_screen != "Browse") return;
-        var rooms = new System.Collections.Generic.List<FigmaBrowseMenuStyle.Room>(sessions.Count);
+        var rooms = new System.Collections.Generic.List<FigmaBrowseLobbies.Room>();
         foreach (var session in sessions)
-            if (session.IsVisible && (session.IsOpen || session.PlayerCount >= session.MaxPlayers))
-                rooms.Add(new FigmaBrowseMenuStyle.Room(session.Name, session.PlayerCount, session.MaxPlayers, session.IsOpen));
-        _browseMenu.SetRooms(rooms);
+            if (session.IsVisible)
+                rooms.Add(new FigmaBrowseLobbies.Room(session.Name, session.PlayerCount, session.MaxPlayers, session.IsOpen));
+        _browse.Show(rooms);
     }
 
     private static void Exit()
@@ -325,5 +287,6 @@ internal sealed class FigmaMenu : MonoBehaviour
         return rect;
     }
 
+    private static TMP_Text Label(Transform parent, string value, float x, float y, float w, float h, int font) =>
+        MenuClassroomVideo.Label(parent, value, x, y, w, h, font);
 }
-
