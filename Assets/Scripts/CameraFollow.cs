@@ -1,14 +1,17 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.SceneManagement;
 
 public class CameraFollow : MonoBehaviour
 {
     // Singleton so PlayerMovement can find "the" gameplay camera reliably even
-    // across additive scene loads (ConnectScene/LobbyScene/GameplayScene each
+    // across additive scene loads (ConnectScene/GameplayScene each
     // may or may not have their own Main Camera present at any given moment).
     public static CameraFollow Instance { get; private set; }
 
     public Transform target;
+
+    [Tooltip("True only on ConnectScene's Main Camera (the lobby camera): it switches itself off once GameplayScene exists.")]
+    [SerializeField] private bool deferToGameplayCamera;
 
     [Header("First-person view")]
     public bool firstPerson = true;
@@ -18,7 +21,11 @@ public class CameraFollow : MonoBehaviour
         = new System.Collections.Generic.Dictionary<Renderer, UnityEngine.Rendering.ShadowCastingMode>();
     private readonly System.Collections.Generic.List<Renderer> _rendererBuffer = new System.Collections.Generic.List<Renderer>();
     private Transform _hiddenOwner;
+    internal static bool LobbyMenuIsOpen =>
+        FigmaCharacterSelect.IsOpen || FigmaWaitingRoom.IsOpen || MenuLeaveDialog.IsOpen;
+
     private bool _ownsCursor;
+    private bool _waitForWorldClick;
     private bool _wasFirstPersonLook;
 
     public float distance = 5f;
@@ -109,7 +116,7 @@ public class CameraFollow : MonoBehaviour
     // one-shot coroutine that grabbed it once and stopped watching forever after.
     //
     // Root cause of "camera kisi bhi player ko follow nahi kar raha" happening
-    // specifically AFTER a Host Migration (confirmed live, in both LobbyScene and
+    // specifically AFTER a Host Migration (confirmed live, in both the lobby and
     // GameplayScene): the old coroutine WOULD find a valid player object early on
     // and assign it to `target` — but NetworkBootstrap.OnHostMigrationResume then
     // goes on to DESTROY every old player object and Spawn a fresh replacement for
@@ -145,7 +152,7 @@ public class CameraFollow : MonoBehaviour
         // Migration: THREE "Main Camera" GameObjects existed at once — GameplayScene's
         // own (which Camera.main correctly pointed to, i.e. what the player actually
         // saw), a disabled ConnectScene one (correctly disabled, that part's fine),
-        // and a THIRD, separately-loaded "LobbyScene" camera that was somehow still
+        // and a THIRD lobby camera that was somehow still
         // fully loaded and enabled — and THAT one, not GameplayScene's, had ended up
         // as CameraFollow.Instance, purely because its Awake() happened to run AFTER
         // GameplayScene's during that migration's scene reconstruction. Since
@@ -158,11 +165,19 @@ public class CameraFollow : MonoBehaviour
         // — not because anything was actually resolved.
         //
         // DeactivateIfStale() below removes the luck dependency: any camera that
-        // belongs to ConnectScene or LobbyScene defers (deactivates itself and gives
+        // is ConnectScene's lobby camera defers (deactivates itself and gives
         // up Instance) the moment GameplayScene exists, checked freshly EVERY FRAME
         // (not just once in Awake()) so it self-corrects no matter which camera's
         // Awake() happened to run first/last, or how many stray duplicates piled up.
         if (DeactivateIfStale()) return;
+        if (LobbyMenuIsOpen)
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            _ownsCursor = false;
+            _waitForWorldClick = true;
+            return;
+        }
 
         // CONFIRMED LIVE BUG this fixes: this script used to unconditionally
         // re-acquire and follow the LOCAL PLAYER'S OWN transform every frame,
@@ -258,12 +273,13 @@ public class CameraFollow : MonoBehaviour
         else if (Input.GetKeyDown(KeyCode.Escape)) ReleaseCursor();
         else if (!_ownsCursor && !overUI && Input.GetMouseButtonDown(0))
         {
+            _waitForWorldClick = false;
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
             _ownsCursor = true;
         }
         // Lock on initial acquisition; Escape releases it until the player clicks the world.
-        if ((reset || leavingMeeting || startingLook) && freeRoam && !meeting)
+        if (!_waitForWorldClick && (reset || leavingMeeting || startingLook) && freeRoam && !meeting)
         {
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
@@ -475,40 +491,21 @@ public class CameraFollow : MonoBehaviour
             && collider.GetComponentInParent<PlayerState>() == null;
     }
 
-    // Returns true (and deactivates this camera) if it belongs to ConnectScene or
-    // LobbyScene while GameplayScene already exists — see the long comment in
-    // LateUpdate() above for why this needs to be checked fresh every frame rather
-    // than once in Awake(). Relinquishes Instance first so whichever camera actually
-    // belongs to GameplayScene (or, in the fully-merged post-migration case, whatever
-    // camera legitimately remains) can claim it on its own very next LateUpdate().
+    // ConnectScene's Main Camera doubles as the lobby camera (deferToGameplayCamera = true).
+    // It gives way once GameplayScene exists; the gameplay camera can be moved into the
+    // runner scene and must remain active.
     private bool DeactivateIfStale()
     {
-        bool gameplayPresent = BelongsToAnyLoadedInstance("GameplayScene");
-        if (!gameplayPresent) return false;
+        if (!deferToGameplayCamera) return false;
+        var gm = NetworkGameManager.Instance;
+        bool pastLobby = NetworkBootstrap.MigrationResumedPastLobby ||
+            (gm != null && gm.IsReady && gm.Object != null && gm.Object.IsValid &&
+                gm.CurrentPhase != NetworkGameManager.GamePhase.Lobby);
+        if (!pastLobby || !BelongsToAnyLoadedInstance("GameplayScene")) return false;
 
-        if (BelongsTo("ConnectScene") || BelongsTo("LobbyScene"))
-        {
-            if (Instance == this) Instance = null;
-            gameObject.SetActive(false);
-            return true;
-        }
-
-        return false;
-    }
-
-    // True if THIS camera's own GameObject lives inside the named original scene —
-    // handles both the normal case (a real, separately-loaded Unity Scene by that
-    // exact name) and the post-Host-Migration merged case (Fusion collapses
-    // everything into one physical scene and wraps each original scene's content in
-    // a root GameObject literally named "[SceneName]" instead — see the same pattern
-    // already used in ConnectToLobbyTransition/LobbyToGameplayTransition).
-    private bool BelongsTo(string sceneName)
-    {
-        if (gameObject.scene.name == sceneName) return true;
-
-        Transform root = transform;
-        while (root.parent != null) root = root.parent;
-        return root.gameObject.name == "[" + sceneName + "]";
+        if (Instance == this) Instance = null;
+        gameObject.SetActive(false);
+        return true;
     }
 
     // True if the named original scene currently exists ANYWHERE in the loaded
