@@ -1,9 +1,9 @@
-using System.Linq;
+﻿using System.Linq;
 using Fusion;
 using TMPro;
 using UnityEngine;
 
-// Scene-wired controller for LobbyScene/Canvas/LobbyPanel/CharacterSelectionTab.
+// Scene-wired controller for ConnectScene/Lobby/Canvas/LobbyPanel/CharacterSelectionTab.
 // This script never creates UI. All panels, buttons, images and layout groups are
 // real GameObjects authored in the Unity Editor and referenced through the Inspector.
 public class CharacterSelectionUIManager : MonoBehaviour
@@ -45,7 +45,7 @@ public class CharacterSelectionUIManager : MonoBehaviour
 
     private void Start()
     {
-        if (enabled) _figmaCards = new FigmaCharacterCards(characterButtons, characterPortraits);
+        if (enabled) _figmaCards = new FigmaCharacterCards(characterButtons, takenOverlays);
     }
 
     private void OnEnable() => _figmaCards?.SetVisible(true);
@@ -72,7 +72,6 @@ public class CharacterSelectionUIManager : MonoBehaviour
         UpdatePendingRequest();
         RefreshSlots(gm);
         RefreshStatus(gm);
-        _figmaCards?.SetFeedback(_pendingCharacterId >= 0 || Time.unscaledTime < _feedbackUntil ? _feedback : "");
     }
 
     private bool HasCompleteInspectorSetup()
@@ -175,7 +174,6 @@ public class CharacterSelectionUIManager : MonoBehaviour
                 && !isMine
                 && _pendingCharacterId < 0;
 
-            _figmaCards?.SetAvailability(characterId, characterButtons[characterId].interactable, takenByOther);
             takenOverlays[characterId].SetActive(takenByOther);
             if (takenByOther) takenLabels[characterId].text = $"TAKEN\nP{ownerNumbers[characterId]}";
         }
