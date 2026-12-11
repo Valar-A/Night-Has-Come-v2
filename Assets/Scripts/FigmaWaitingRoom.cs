@@ -1,271 +1,206 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
-using static FigmaMenuLayout;
 
-internal sealed class FigmaLeaveDialog
+internal sealed class FigmaWaitingRoom : MonoBehaviour
 {
-    private readonly CanvasGroup _page;
-    private readonly GameObject _root;
-    private readonly Button _stay;
-    private readonly Action _focusFirst;
-    private GameObject _previous;
-    internal bool IsOpen => _root.activeSelf;
+    private static int _openCount;
+    internal static bool IsOpen => _openCount > 0;
 
-    internal FigmaLeaveDialog(RectTransform frame, TMP_FontAsset font,
-        Func<Transform, string, string, float, float, float, float, Action, bool, Button> button, Action focusFirst)
-    {
-        _page = FigmaMenuPageMotion.Group(frame);
-        _focusFirst = focusFirst;
-        var shade = Fill(frame, "Leave Confirmation", 0, 0, 1920, 1080, new Color32(4, 9, 19, 180));
-        shade.raycastTarget = true;
-        _root = shade.gameObject;
-        _root.AddComponent<CanvasGroup>().ignoreParentGroups = true;
-        var panel = Fill(shade.transform, "Dialog Panel", 692, 401, 536, 278, FigmaMainMenuStyle.Ice);
-        Fill(panel.transform, "Panel Fill", 1, 1, 534, 276, PanelFill);
-        Text(panel.transform, "Title", "Leave lobby?", 38, 28, 460, 63, 54,
-            Resources.Load<TMP_FontAsset>("FigmaUI/Menu Serif"), FigmaMainMenuStyle.Ink);
-        Text(panel.transform, "Leave Hint", "You’ll return to the main menu.", 38, 97, 460, 43, 20, font, Muted);
-        _stay = button(panel.transform, "Stay", "Stay", 212, 181, 130, 57, Stay, true);
-        var leave = button(panel.transform, "Leave", "Leave", 358, 181, 130, 57,
-            () => NetworkBootstrap.Instance?.LeaveToMainMenu(), true);
-        _stay.navigation = NavigateTo(leave);
-        leave.navigation = NavigateTo(_stay);
-        _root.SetActive(false);
-    }
+    private void OnEnable() => _openCount++;
+    private void OnDisable() => _openCount--;
 
-    internal void Toggle()
-    {
-        if (IsOpen) { Stay(); return; }
-        if (!_page.interactable) return;
-        var events = EventSystem.current;
-        _previous = events?.currentSelectedGameObject;
-        _page.interactable = _page.blocksRaycasts = false;
-        _root.SetActive(true);
-        if (events != null) events.SetSelectedGameObject(_stay.gameObject, new AxisEventData(events));
-    }
-
-    private void Stay()
-    {
-        _root.SetActive(false);
-        _page.interactable = _page.blocksRaycasts = true;
-        if (_previous != null && _previous.activeInHierarchy &&
-            _previous.TryGetComponent<Selectable>(out var control) && control.IsInteractable())
-            EventSystem.current?.SetSelectedGameObject(_previous);
-        else _focusFirst();
-        _previous = null;
-    }
-
-    private static Navigation NavigateTo(Selectable other) => new()
-    {
-        mode = Navigation.Mode.Explicit, selectOnLeft = other, selectOnRight = other,
-        selectOnUp = other, selectOnDown = other
-    };
-}
-
-internal sealed class FigmaWaitingRoom
-{
+    internal const int MaxSeats = 10;
     internal readonly struct Player
     {
         internal readonly string Name;
         internal readonly int Character;
-        internal Player(string name, int character) { Name = name; Character = character; }
+        internal readonly bool Local;
+        internal Player(string name,int character,bool local){Name=name;Character=character;Local=local;}
+    }
+    [SerializeField] private RectTransform _content,_roster,_open;
+    [SerializeField] private CanvasGroup _fade;
+    [SerializeField] private FigmaMainWeather _weather;
+    [SerializeField] private Image[] _readyLines = new Image[MaxSeats];
+    [SerializeField] private TMP_Text _count,_code,_capacity,_status,_openText;
+    [SerializeField] private MenuControl _copy,_start,_back;
+    [SerializeField] private MenuLeaveDialog _leave;
+    [SerializeField] private GameObject[] _rows=new GameObject[MaxSeats];
+    [SerializeField] private RawImage[] _portraits=new RawImage[MaxSeats];
+    [SerializeField] private TMP_Text[] _names=new TMP_Text[MaxSeats],_characters=new TMP_Text[MaxSeats],_ready=new TMP_Text[MaxSeats];
+    [SerializeField] private Image[] _dots=new Image[MaxSeats];
+    private string _roomCode;
+    private Coroutine _copied;
+    private bool _initialized;
+
+    internal static FigmaWaitingRoom Build(Transform canvas)
+    {
+        // A panel under ConnectScene's main Canvas, next to the menu panels (like Figma Game Menu).
+        // Its own nested Canvas only keeps it drawn above the menu; scaling comes from the main Canvas.
+        var root = new GameObject("Figma Waiting Room", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
+        var rect = (RectTransform)root.transform;
+        rect.SetParent(canvas, false);
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+        var nested = root.GetComponent<Canvas>();
+        nested.overrideSorting = true;
+        nested.sortingOrder = 119;
+        var view = root.AddComponent<FigmaWaitingRoom>();
+        view.BuildHierarchy(root);
+        root.SetActive(false);
+        return view;
     }
 
-    private sealed class Row
+    private void BuildHierarchy(GameObject root)
     {
-        internal RectTransform Root;
-        internal TMP_Text Name, Character, Status;
-        internal RawImage Portrait;
+        var background=new GameObject("Live Classroom",typeof(RectTransform)).AddComponent<RawImage>();
+        background.transform.SetParent(root.transform,false);
+        MenuKit.Stretch(background.rectTransform);
+        background.raycastTarget=false;
+        _weather=FigmaMainWeather.Build(root,background);
+        var frame=FigmaMenu.Rect(root.transform,"Design Frame",0,0,1920,1080);
+        var fit=frame.gameObject.AddComponent<AspectRatioFitter>();
+        fit.aspectMode=AspectRatioFitter.AspectMode.FitInParent;
+        fit.aspectRatio=16f/9f;
+        _content=FigmaMenu.Rect(frame,"Waiting Scene",0,0,1920,1080);
+        _fade=_content.gameObject.AddComponent<CanvasGroup>();
+        MenuKit.Atmosphere(_content,140,75,1130,580);
+        MenuKit.Title(_content,"Waiting Room");
+        MenuKit.Text(_content,"Roster Title","Player roster",180,198,350,42,MenuKit.Serif,36,MenuKit.Ink,FontWeight.Medium);
+        _count=MenuKit.Text(_content,"Player Count","",530,199,212,42,MenuKit.Inter,12,MenuKit.Blue,FontWeight.SemiBold);
+        _count.alignment=TextAlignmentOptions.MidlineRight;
+        _count.characterSpacing=9;
+        MenuKit.Fill(_content,"Roster Header Rule",180,252,562,1,MenuKit.Line);
+        _roster=MenuKit.Box(_content,"Player Roster",180,253,562,10*46+24);
+        var portraits=Resources.Load<Texture2D>("FigmaUI/CharacterPortraits");
+        for(int i=0;i<_rows.Length;i++) BuildRow(i,portraits);
+        _open=MenuKit.Box(_roster,"Open Seats",0,0,562,25);
+        MenuKit.Fill(_open,"Seat Mark",0,12,13,1,MenuKit.Line);
+        _openText=MenuKit.Text(_open,"Open Seat Count","",22,0,520,25,MenuKit.Inter,12,MenuKit.Muted);
+
+        var title=MenuKit.Text(_content,"Code Label","LOBBY CODE",817,203,430,23,MenuKit.Inter,12,MenuKit.Blue,FontWeight.SemiBold);
+        title.characterSpacing=12;
+        _code=MenuKit.Text(_content,"Lobby Code","",817,224,443,92,MenuKit.Mono,74,MenuKit.AccentLight);
+        _code.characterSpacing=9;
+        _capacity=MenuKit.Text(_content,"Capacity","",817,313,443,30,MenuKit.Inter,14,MenuKit.Muted);
+        MenuKit.Fill(_content,"Code Action Rule",817,364,443,1,MenuKit.Line);
+        _copy=MenuKit.Button(_content,"Copy Code","Copy Code",817,375,95,42,MenuKit.Style.Secondary);
+        _start=MenuKit.Button(_content,"Start Game","Start Game",1139,375,121,42,MenuKit.Style.Primary);
+        MenuKit.Text(_content,"Copy Hint","Share this code with friends.",817,422,199,33,MenuKit.Inter,14,MenuKit.Muted);
+        _status=MenuKit.Text(_content,"Waiting Status","",1016,422,244,47,MenuKit.Inter,14,MenuKit.Muted);
+        _status.alignment=TextAlignmentOptions.MidlineRight;
+        _status.textWrappingMode=TextWrappingModes.Normal;
+        _back=MenuKit.Footer(_content);
+        _leave=MenuLeaveDialog.Build(frame,_fade);
     }
 
-    private readonly GameObject _root;
-    private readonly TMP_FontAsset _inter, _mono;
-    private readonly Texture2D _portraits;
-    private readonly TMP_Text _count, _code, _reason, _hint, _seats;
-    private readonly Button _copy, _start, _back;
-    private readonly Row[] _rows = new Row[CharacterSelectionCatalog.CharacterCount];
-    private readonly FigmaLeaveDialog _dialog;
-    private readonly FigmaMenuFocus _focus = new();
-    private string _lastCode;
-    private int _lastSeats = -1;
-    private readonly RectTransform _roster, _rosterFill;
-
-    internal FigmaWaitingRoom(Action start)
+    private void BuildRow(int i,Texture2D texture)
     {
-        _root = new GameObject("Figma Waiting Room", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        var canvas = _root.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 115;
-        var scaler = _root.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920, 1080);
-        _inter = MakeFont("InterMenu");
-        _mono = MakeFont("JetBrainsMono-Regular");
-        _portraits = Resources.Load<Texture2D>("FigmaUI/CharacterPortraits");
-
-        MenuClassroomVideo.Background(_root.transform);
-        var frame = FigmaMenu.Rect(_root.transform, "Design Frame", 0, 0, 1920, 1080);
-        var fit = frame.gameObject.AddComponent<AspectRatioFitter>();
-        fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-        fit.aspectRatio = 16f / 9f;
-        Fill(frame, "Waiting Shade", 0, 0, 1920, 1080, new Color32(7, 16, 32, 145));
-        var title = Heading(frame, "Waiting Heading", "Waiting Room");
-
-        _roster = Panel(frame, "Roster Panel", 240, 700, 430, out _rosterFill);
-        var serif = Resources.Load<TMP_FontAsset>("FigmaUI/Menu Serif");
-        Text(_roster, "Roster Heading", "Player roster", 46, 35, 390, 61, 45, serif, FigmaMainMenuStyle.Ink);
-        _count = Text(_roster, "Player Count", "", 430, 38, 224, 55, 15, _inter, Muted, TextAlignmentOptions.MidlineRight);
-        _count.characterSpacing = 3;
-        Fill(_roster, "Header Rule", 46, 107, 608, 1, Divider);
-        for (int i = 0; i < _rows.Length; i++) _rows[i] = BuildRow(i);
-
-        var codePanel = Panel(frame, "Code Panel", 978, 702, 366, out _);
-        var codeLabel = Text(codePanel, "Code Label", "LOBBY CODE", 46, 39, 600, 30, 15, _inter, Muted);
-        codeLabel.characterSpacing = 5;
-        _code = Text(codePanel, "Lobby Code", "", 46, 72, 600, 78, 58, _mono, FigmaMainMenuStyle.Ice);
-        _code.characterSpacing = 12;
-        _seats = Text(codePanel, "Seats", "", 46, 154, 610, 35, 18, _inter, Muted);
-        Fill(codePanel, "Action Rule", 46, 208, 610, 1, Divider);
-        _copy = Button(codePanel, "Copy Code", "Copy Code", 46, 226, 149, 56, Copy, true);
-        _start = Button(codePanel, "Start Game", "Start Game  →", 483, 226, 173, 56, start, true);
-        _hint = Text(codePanel, "Copy Hint", "Share this code with friends.", 46, 292, 290, 36, 16, _inter, Muted);
-        _reason = Text(codePanel, "Start Reason", "", 299, 292, 357, 36, 16, _inter, Muted, TextAlignmentOptions.MidlineRight);
-        _back = Button(frame, "Back", "Back", 240, 1010, 145, 53, () => Back(), false);
-        Footer(frame, _back, _inter, _focus);
-        _dialog = new FigmaLeaveDialog(frame, _inter, Button, FocusFirst);
-        // Keep the dialog above all other frame children.
-        var motion = new FigmaMenuPageMotion(frame, new Transform[] { title.transform, _roster, codePanel });
-        var input = _root.AddComponent<FigmaCharacterInput>();
-        input.Motion = motion;
-        input.Back = Back;
-        input.FocusFirst = FocusFirst;
-        _root.SetActive(false);
+        var row=MenuKit.Box(_roster,"Player Row "+(i+1),0,46*i,562,46);
+        _rows[i]=row.gameObject;
+        var portrait=MenuKit.Box(row,"Portrait",0,8,29,29).gameObject.AddComponent<RawImage>();
+        portrait.texture=texture;
+        portrait.raycastTarget=false;
+        _portraits[i]=portrait;
+        _names[i]=MenuKit.Text(row,"Name","",41,2,340,22,MenuKit.Inter,13,MenuKit.Ink,FontWeight.SemiBold);
+        _characters[i]=MenuKit.Text(row,"Character","",41,21,340,23,MenuKit.Inter,14,MenuKit.Muted);
+        _dots[i]=MenuKit.Fill(row,"Ready Dot",472,21,6,6,MenuKit.AccentLight);
+        _dots[i].sprite=MenuKit.DotSprite;
+        _ready[i]=MenuKit.Text(row,"Ready Status","",485,0,77,46,MenuKit.Inter,12,MenuKit.Muted);
+        _ready[i].alignment=TextAlignmentOptions.MidlineRight;
+        _readyLines[i]=MenuKit.Fill(row,"Local Ready Accent",474,37,88,1,new Color32(146,201,255,128));
+        _readyLines[i].gameObject.SetActive(false);
+        MenuKit.Fill(row,"Roster Divider",0,45,562,1,MenuKit.Line);
     }
 
-    private static TMP_FontAsset MakeFont(string name)
+    internal void Init(Action start)
     {
-        var font = Resources.Load<Font>("FigmaUI/" + name);
-        return font == null ? null : TMP_FontAsset.CreateFontAsset(font);
+        if(_initialized)return;
+        _initialized=true;
+        _start.Button.onClick.AddListener(()=>start());
+        _copy.Button.onClick.AddListener(Copy);
+        _back.Button.onClick.AddListener(()=>_leave.Toggle());
+        _leave.Init(()=>NetworkBootstrap.Instance?.LeaveToMainMenu());
+        _weather.Begin();
+        _weather.Home=false;
     }
 
-    private static RectTransform Panel(Transform parent, string name, float x, float width, float height, out RectTransform fill)
+    internal void Show(bool visible)
     {
-        var panel = Fill(parent, name, x, 264, width, height, Divider).rectTransform;
-        fill = Fill(panel, "Panel Fill", 1, 1, width - 2, height - 2, PanelFill).rectTransform;
-        return panel;
+        if(gameObject.activeSelf==visible)return;
+        gameObject.SetActive(visible);
+        if(visible){StartCoroutine(MenuKit.Arrive(_fade,_content));EventSystem.current?.SetSelectedGameObject(_copy.gameObject);}
     }
 
-    private Row BuildRow(int index)
+    internal void Render(string code,int capacity,IReadOnlyList<Player> players,bool host,int minimum,bool allSelected,bool isPublic)
     {
-        const float height = 57;
-        var root = Child(_roster, "Player Row " + (index + 1), 46, 108 + height * index, 608, height);
-        Fill(root, "Row Rule", 0, height - 1, 608, 1, Divider);
-        var portrait = Child(root, "Portrait", 0, 8, 40, 40).gameObject.AddComponent<RawImage>();
-        portrait.raycastTarget = false;
-        return new Row
+        _roomCode=code;
+        _code.text=code;
+        _capacity.text=$"{(isPublic ? "Public" : "Private")} room \u00B7 {capacity} seats";
+        _count.text=$"{players.Count} / {capacity} PLAYERS";
+        int shown=Mathf.Min(players.Count,_rows.Length);
+        int stride=shown<=8?54:46;
+        for(int i=0;i<_rows.Length;i++)
         {
-            Root = root, Portrait = portrait,
-            Name = Text(root, "Name", "", 55, 3, 340, 29, 19, _inter, FigmaMainMenuStyle.Ink),
-            Character = Text(root, "Character", "", 55, 29, 340, 24, 16, _inter, Muted),
-            Status = Text(root, "Ready State", "", 400, 0, 208, 57, 16, _inter, Muted, TextAlignmentOptions.MidlineRight)
-        };
-    }
-
-    private Button Button(Transform parent, string name, string value, float x, float y, float w, float h, Action action, bool styled)
-    {
-        var edge = Fill(parent, name, x, y, w, h, Divider);
-        edge.raycastTarget = true;
-        var button = edge.gameObject.AddComponent<Button>();
-        button.targetGraphic = edge;
-        button.onClick.AddListener(() => action());
-        if (styled) Fill(edge.transform, "Button Fill", 1, 1, w - 2, h - 2, ActionFill);
-        Text(edge.transform, "Label", value, 0, 0, w, h, 19, _inter,
-            FigmaMainMenuStyle.Ink, TextAlignmentOptions.Center);
-        if (styled) FigmaMenuButtonMotion.Attach(button, _focus, strength =>
-            edge.color = Color.Lerp(Divider, FigmaMainMenuStyle.Ice, strength));
-        return button;
-    }
-
-    internal void Render(string code, int capacity, IReadOnlyList<Player> players, bool host, bool ready, int minimum)
-    {
-        if (_lastCode != code)
-        {
-            _code.text = string.IsNullOrEmpty(code) ? "—" : code;
-            _hint.text = "Share this code with friends.";
-            _lastCode = code;
+            _rows[i].SetActive(i<shown);
+            if(i>=shown)continue;
+            ((RectTransform)_rows[i].transform).anchoredPosition=Vector2.down*MenuKit.C(i*stride);
+            var player=players[i];
+            bool selected=CharacterSelectionCatalog.IsValid(player.Character);
+            _names[i].text=player.Name;
+            _characters[i].text=selected?CharacterSelectionCatalog.GetName(player.Character):"Choosing character";
+            _portraits[i].enabled=selected;
+            if(selected)_portraits[i].uvRect=new Rect(player.Character%3/3f,player.Character%6>2?0:.5f,1f/3f,.5f);
+            _dots[i].color=selected?MenuKit.AccentLight:MenuKit.Muted;
+            var status=_ready[i];
+            status.text=player.Local ? (selected ? "Ready" : "Not ready") : (selected ? "READY" : "NOT READY");
+            status.characterSpacing=player.Local ? 0 : 4;
+            float inset=player.Local?8:0;
+            float labelWidth=status.GetPreferredValues(status.text).x;
+            var position=_dots[i].rectTransform.anchoredPosition;
+            position.x=MenuKit.C(562-inset-13)-labelWidth;
+            _dots[i].rectTransform.anchoredPosition=position;
+            status.margin=new Vector4(0,0,MenuKit.C(inset),0);
+            _readyLines[i].gameObject.SetActive(player.Local && selected);
+            _ready[i].color=selected?MenuKit.AccentLight:MenuKit.Muted;
         }
-        _copy.interactable = !string.IsNullOrEmpty(code);
-        _count.text = $"{players.Count} / {capacity} players";
-        if (_lastSeats != capacity) _seats.text = $"{capacity} seats";
-        _lastSeats = capacity;
-        for (int i = 0; i < _rows.Length; i++)
-        {
-            var row = _rows[i];
-            row.Root.gameObject.SetActive(i < players.Count);
-            if (i >= players.Count) continue;
-            var player = players[i];
-            bool hasCharacter = CharacterSelectionCatalog.IsValid(player.Character);
-            row.Name.text = player.Name;
-            row.Character.text = hasCharacter ? CharacterSelectionCatalog.GetName(player.Character) : "Choosing character";
-            row.Status.text = hasCharacter ? "●  Ready" : "○  Not ready";
-            row.Status.color = hasCharacter ? FigmaMainMenuStyle.Ice : Muted;
-            bool hasPortrait = hasCharacter && player.Character < 6 && _portraits != null;
-            row.Portrait.enabled = hasPortrait;
-            if (hasPortrait)
-            {
-                row.Portrait.texture = _portraits;
-                row.Portrait.uvRect = new Rect(player.Character % 3 / 3f, (1 - player.Character / 3) / 2f, 1f / 3f, .5f);
-            }
-        }
-        float height = Mathf.Max(280, 148 + 57 * Mathf.Min(players.Count, _rows.Length));
-        _roster.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
-        _rosterFill.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height - 2);
+        int seats=Mathf.Max(0,capacity-players.Count);
+        _open.gameObject.SetActive(seats>0);
+        _open.anchoredPosition=Vector2.down*MenuKit.C(stride*shown);
+        _openText.text=seats==1?"1 seat open":$"{seats} seats open";
+        _copy.Interactable=!string.IsNullOrEmpty(code);
         _start.gameObject.SetActive(host);
-        _start.interactable = host && ready && players.Count >= minimum;
-        FigmaMenuPageMotion.Group(_start.transform).alpha = _start.interactable ? 1 : .4f;
-        _reason.text = !host ? "Waiting for host…" : players.Count < minimum ? $"Need {minimum} players to start." :
-            !ready ? "Waiting for everyone to be ready." : "";
-        Link(_copy, _back, _start.interactable ? _start : _back);
-        Link(_start, _copy, _back);
-        Link(_back, _start.interactable ? _start : _copy, _copy);
-        if (!_dialog.IsOpen && EventSystem.current?.currentSelectedGameObject == _start.gameObject && !_start.interactable)
-            FocusFirst();
+        _start.Interactable=host && players.Count>=minimum && allSelected;
+        _status.text=!host?"Waiting for host...":players.Count<minimum?$"Need {minimum} players to start.":!allSelected?"Waiting for everyone to choose a character.":"";
+        var next=_start.Interactable?_start.Button:_back.Button;
+        MenuKit.Link(_copy.Button,_back.Button,next,_back.Button,next);
+        MenuKit.Link(_start.Button,_copy.Button,_back.Button,_copy.Button,_back.Button);
+        MenuKit.Link(_back.Button,next,_copy.Button,next,_copy.Button);
     }
-
-    private static void Link(Button button, Selectable previous, Selectable next) =>
-        button.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = previous,
-            selectOnDown = next, selectOnLeft = previous, selectOnRight = next };
-
-    private void FocusFirst() => EventSystem.current?.SetSelectedGameObject((_copy.interactable ? _copy : _back).gameObject);
 
     private void Copy()
     {
-        if (!_copy.interactable) return;
-        GUIUtility.systemCopyBuffer = _lastCode;
-        _hint.text = "Code copied";
+        GUIUtility.systemCopyBuffer=_roomCode;
+        if(_copied!=null)StopCoroutine(_copied);
+        _copied=StartCoroutine(CopyFeedback());
     }
-
-    private void Back() => _dialog.Toggle();
-
-    internal void SetVisible(bool visible)
+    private System.Collections.IEnumerator CopyFeedback()
     {
-        if (_root.activeSelf != visible) _root.SetActive(visible);
+        _copy.Label.text="Copied";
+        yield return new WaitForSecondsRealtime(1.2f);
+        _copy.Label.text="Copy Code";
+        _copied=null;
     }
-
-    internal void Dispose()
+    private void Update()
     {
-        UnityEngine.Object.Destroy(_root);
-        foreach (var font in new[] { _inter, _mono })
-        {
-            if (font == null) continue;
-            foreach (var atlas in font.atlasTextures) UnityEngine.Object.Destroy(atlas);
-            UnityEngine.Object.Destroy(font.material);
-            UnityEngine.Object.Destroy(font);
-        }
+        if(Keyboard.current?.escapeKey.wasPressedThisFrame==true || Gamepad.current?.buttonEast.wasPressedThisFrame==true)
+            _leave.Toggle();
     }
 }
+
 
